@@ -1,0 +1,35 @@
+{
+  "review_date": "2026-10-31",
+  "status": "unverified_account_session_experiment_no_inference_or_voice",
+  "hunyuan": {
+    "website": "https://aistudio.tencent.com/",
+    "api_base": "https://api.hunyuan.tencent.com",
+    "login": {"method": "POST", "path": "/api/new-portal/login/phonelogin", "fields": ["phoneNumber", "verificationCode"]},
+    "identity": {"method": "GET", "path": "/api/new-portal/getuserinfo"},
+    "static_evidence": {
+      "file": "build/provider-research/studio-9.public.js",
+      "sha256": "0f447352aa4af9cba9b928aca2b53b562dd411e69742f5f736d7ebf0fee6eedf",
+      "module": "66964",
+      "api_export": "zo:()=>j; j=`${location.protocol}//${_()}`",
+      "external_production_host": "d=\"api.hunyuan.tencent.com\"",
+      "transport_module": "42241 axios baseURL r.zo withCredentials:true"
+    }
+  },
+  "yuanbao": {
+    "website": "https://yuanbao.tencent.com/",
+    "api_base": "https://yuanbao.tencent.com",
+    "login": {"method": "POST", "path": "/api/login/phonelogin", "fields": ["phoneNumber", "verificationCode"]},
+    "identity": {"method": "GET", "path": "/api/getuserinfo"},
+    "static_evidence": [
+      "build/provider-research/yuanbao-12.public.js API_PHONE_LOGIN",
+      "build/provider-research/yuanbao-10.public.js TENCENT_GET_USER_INFO"
+    ]
+  },
+  "unproven": [
+    "A website-issued SMS code can be accepted from the speaker's independent cookie jar.",
+    "A real accepted login returns a cookie usable by the speaker for getuserinfo.",
+    "A verified session remains valid for unattended long-term use.",
+    "Model inference and voice support are not implemented."
+  ],
+  "transport_tests": "Local fake curl only; no SMS, real account login, inference, or device deployment performed."
+}

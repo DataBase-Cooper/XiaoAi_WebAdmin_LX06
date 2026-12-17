@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "module": "account-wait",
+  "implementation": "early provider-neutral modes in existing account-voice ELF",
+  "accepted_reference": "rc24-account-wait-candidate-attempt2",
+  "accepted_manifest_sha256": "ed3f32e40b050b3f26841cf8e28862d76d4cd7cb5b742c3d1a0a8ddd9c9f1285",
+  "accepted_report_sha256": "a2fe62f58f07d05b6b14bf45c38ba258c14d46814b16c26e61b7cd4f2c8c64fc",
+  "accepted_source_sha256": {
+    "account-wait.h": "b68aba95da4c0be034f89363dddbae9c4c743afdb97b793bf74d7f5f7d963993",
+    "model-voice.c": "c607ce298b762e5ebc2fc84164b08c0bdad706a5c2f7b1e59a4d4a5bc556f6c8",
+    "account-voice.sh": "6030b17774b6186f5cb4a8264e580aa79f8a86f13f97a6fe76bf692b812de9f9"
+  },
+  "validation": {
+    "host_wait_cases": 18,
+    "stock_arm_glibc225_wait_cases": 18,
+    "host_and_stock_arm_shell_checks": 12,
+    "controlled_baseline_sleep_execs_per_second": 25,
+    "candidate_internal_forks": 0,
+    "current_device_rate_measured": false,
+    "oom_root_cause_proven": false,
+    "audio_main_body_byte_identical_to_base": true,
+    "device_access": false,
+    "sdk_loaded": false,
+    "cloud_requests": 0
+  },
+  "reproduction": {
+    "builder": "tools/build_account_wait_candidate.py",
+    "test": "tools/test_account_wait_candidate.py",
+    "documentation": "docs/ACCOUNT_WAIT.md",
+    "base_source_input": "explicit --stage5; no private/default build-directory search",
+    "stock_abi_input": "explicit --stock-image",
+    "output_policy": "new directories only; candidate/test outputs separate"
+  },
+  "scope_limits": [
+    "No native product/daemon/dispatcher is added.",
+    "No SDK thread-count setting, microphone, ASR, FINAL, interruption, authentication or audio ownership path is changed.",
+    "Controlled fork counts do not prove an OOM fix or target RSS/latency improvement."
+  ],
+  "accepted_base_sha256": {
+    "account-voice.sh": "675266579fafd230125e715e109cae3c43cb4ca7771a0f1f944a6719ec2450fa",
+    "model-voice.c": "ca20b55c256b7b631eb0f9332b5d9acfca8be918024516ab24acd744dca9483b"
+  }
+}

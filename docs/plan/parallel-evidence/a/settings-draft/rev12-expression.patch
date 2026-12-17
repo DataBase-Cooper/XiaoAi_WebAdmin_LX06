@@ -1,0 +1,8 @@
+--- a/template-matcher.c
++++ b/template-matcher.c
+@@ -291,3 +291,5 @@
+     out->kind = LX06_MATCH_NONE;
+     return 0;
+ }
++
++#include "template-expression.inc"

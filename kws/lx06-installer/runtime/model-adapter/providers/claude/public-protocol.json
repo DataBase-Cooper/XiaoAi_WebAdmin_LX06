@@ -1,0 +1,67 @@
+{
+  "schema": "lx06-claude-public-protocol-research-v1",
+  "date": "2026-11-01",
+  "candidate": "independent-manual-pkce-and-messages-voice-candidate",
+  "real_account_acceptance": false,
+  "speaker_acceptance": false,
+  "api_key": false,
+  "computer_inference_bridge": false,
+  "client": {
+    "published_installed_application": "Claude Code",
+    "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+    "client_secret": null,
+    "source_version": "@anthropic-ai/claude-code@2.1.100",
+    "source_cli_sha256": "d490cc3e923832683cd899cce6375cb9b3ce734bc72321d0bfea43470d5799be",
+    "upstream_proprietary_code_redistributed": false,
+    "scope": ["user:profile", "user:inference"],
+    "scope_note": "Minimal subset of published scopes; live acceptance is unverified. No API key scope or creation request.",
+    "mcp_client_metadata_is_not_subscription_manual_client": true
+  },
+  "endpoints": {
+    "authorize": "https://claude.com/cai/oauth/authorize",
+    "manual_redirect": "https://platform.claude.com/oauth/code/callback",
+    "token": "https://platform.claude.com/v1/oauth/token",
+    "profile": "https://api.anthropic.com/api/oauth/profile",
+    "models": "https://api.anthropic.com/v1/models?limit=100",
+    "messages": "https://api.anthropic.com/v1/messages"
+  },
+  "authentication": {
+    "pkce": "S256",
+    "manual_value": "code#state",
+    "pending_seconds": 300,
+    "token_exchange_encoding": "application/json",
+    "token_exchange_fields": ["grant_type", "code", "state", "client_id", "code_verifier", "redirect_uri"],
+    "refresh_fields": ["grant_type", "refresh_token", "client_id", "scope"],
+    "identity": ["account.uuid", "organization.uuid"],
+    "device_flow_claim": false,
+    "oauth_client_registration_claim": false
+  },
+  "inference": {
+    "http_authorization": "Bearer",
+    "anthropic_version": "2023-06-01",
+    "anthropic_beta": "oauth-2025-04-20",
+    "honest_user_agent": "LX06-XiaoAI-WebAdmin/claude-research (Linux; armv7l)",
+    "cli_billing_or_system_prompt_impersonation": false,
+    "messages_fields": ["model", "messages", "stream", "max_tokens"],
+    "max_tokens": 2048,
+    "model_catalogue_keys": ["data[].id", "data[].display_name", "has_more"],
+    "max_model_entries": 64,
+    "pagination": "not implemented; has_more=true rejects whole update and keeps old menu",
+    "sse_visible": "content_block_delta.delta.type=text_delta",
+    "sse_completion": "terminal stop_reason and message_stop plus successful HTTP transport",
+    "thinking_signature_tool_payload_spoken": false,
+    "voice_source": "explicit frozen rc23 public account voice tail",
+    "api_compatibility_not_subscriber_acceptance": true
+  },
+  "sources": [
+    {"url": "https://code.claude.com/docs/en/authentication.md", "sha256": "e64aa011619a6a2d52191c26d30ebb9185911549a74930892f1ae78bc1fadb83"},
+    {"url": "https://code.claude.com/docs/en/setup.md", "sha256": "34cdae9fb70e93f7fd144efad9e4ec503e6ea0b80f707ea27a9f88217e832c40"},
+    {"url": "https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-2.1.100.tgz", "sha256": "0e48a9da69db72f92cf126d9541a976a36918b549011e98dd880e21f195aa9b0", "npm_sha512_verified": true},
+    {"url": "https://registry.npmjs.org/@anthropic-ai%2Fclaude-code/latest", "observed_version": "2.1.316", "sha256": "1f27e10988b52e19aec962e848d96f4d35f03591954775d6fbf5d9171b680fe1"},
+    {"url": "https://claude.ai/oauth/claude-code-client-metadata", "sha256": "844b69e632732c325e3bae21ab324fa3d5353ba2e15890a384e8885e9837e5a4", "role": "MCP metadata, not the subscription manual client"},
+    {"url": "https://platform.claude.com/docs/en/build-with-claude/streaming.md", "sha256": "a34a8ef6dc35d1f2711c3f08ef01f822b942f4f4e0a04417719020caf81647be"},
+    {"url": "https://platform.claude.com/docs/en/api/models/list.md", "sha256": "86100791562be7a50d53b57c7f9f1329119699bae4f531b8f85189cf98f3f90d"},
+    {"url": "https://platform.claude.com/docs/en/api/messages.md", "sha256": "2fc59b0c46a984c1f7f66d3313a5d8f8c7de3d3b82091dec0aa82c6910f96ded"},
+    {"url": "https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/202db72c87d7c6eaa72129c67ce67fd343a3a20c/src/anthropic/types/raw_message_delta_event.py", "sha256": "962c1474629ae4510079448f2d1ea0c8a42bb5ffa602830a3fe70eb4d106decf"}
+  ]
+}

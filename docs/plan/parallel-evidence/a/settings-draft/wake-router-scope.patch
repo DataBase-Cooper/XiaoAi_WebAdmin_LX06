@@ -1,0 +1,44 @@
+--- a/official-router.c
++++ b/official-router.c
+@@ -151,11 +151,12 @@
+         s=strtok_r(NULL,",",&save);
+     }
+ }
+-static void registry(void) {
++static void registry_scoped(const char *only) {
+     route_count=0;template_count=0;DIR *d=opendir(OR_APPS);if(!d)return;
+     struct dirent *de;
+     while((de=readdir(d))) {
+         if(!name_ok(de->d_name))continue;
++        if(only && strcmp(only,de->d_name))continue;
+         int fd=openat(dirfd(d),de->d_name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)continue;
+         struct stat st;
+         if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=0||(st.st_mode&0022)){close(fd);continue;}
+@@ -193,6 +194,9 @@
+         for(int i=0;i<template_count;i++)if(!strcmp(templates[i].name,de->d_name))templates[i].managed=managed;
+     }
+     closedir(d);
++}
++static void registry(void) {
++    registry_scoped(NULL);
+ }
+ static struct route *match(const char *word) {
+     for(int i=0;i<route_count;i++)if(!routes[i].ambiguous&&!strcmp(routes[i].word,word))return &routes[i];
+@@ -291,6 +295,17 @@
+     int results=xz_json_object_get(&j,p,"results");
+     if(results<0||j.tokens[results].type!=XZ_JSON_ARRAY)return;
+     if(xz_json_get_string(&j,j.tokens[results].first_child,"text",speech,sizeof(speech))||!normalize(speech,word))return;
++    /* Fixture draft: scope BEFORE exact aggregation or template selection.
++     * Unbound routing keeps the original registry. This slice still consumes
++     * legacy official aliases; canonical LOCAL-CHANNEL delivery is pending. */
++    {
++        char bind_id[65];
++        int bind_read=lx06_official_bind_read_at(LX06_OFFICIAL_BIND_PATH,bind_id,sizeof(bind_id));
++        if(bind_read>0 && lx06_scripts_allowed() && lx06_official_marker(OR_APPS,bind_id)) {
++            if(!lx06_local_channel_armed_at(OR_APPS,bind_id)) return;
++            registry_scoped(bind_id);
++        }
++    }
+     struct route synthesized,*r=match(word);
+     if(!r && template_count) {
+         int tr=template_resolve(word,&synthesized);

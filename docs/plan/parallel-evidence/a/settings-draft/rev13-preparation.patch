@@ -1,0 +1,172 @@
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -63,7 +63,7 @@
+     }
+     return 1;
+ }
+-static int cfg_legacy_parse_row(const char *raw, struct cfg_row *out) {
++static int cfg_legacy_parse_row_impl(const char *raw, struct cfg_row *out,int completion) {
+     if(!raw||!out) return CFG_INVALID;
+     size_t n=strnlen(raw,CFG_BYTES+1);
+     if(n>CFG_BYTES) return CFG_CAPACITY;
+@@ -127,8 +127,18 @@
+         }
+         r.arg_count++; p=q;
+     }
+-    if(!same_vars(r.refs,r.ref_count,refs,nr)) return CFG_INVALID;
++    if(!completion&&!same_vars(r.refs,r.ref_count,refs,nr)) return CFG_INVALID;
++    for(size_t i=0;i<r.ref_count;i++) {
++        size_t j;for(j=0;j<nr;j++)if(!strcmp(r.refs[i],refs[j]))break;
++        if(j==nr)return CFG_INVALID; /* captured conditions remain mandatory */
++    }
+     *out=r; return CFG_OK;
++}
++static int cfg_legacy_parse_row(const char *raw,struct cfg_row *out) {
++    return cfg_legacy_parse_row_impl(raw,out,0);
++}
++static int cfg_legacy_parse_row_completion(const char *raw,struct cfg_row *out) {
++    return cfg_legacy_parse_row_impl(raw,out,1);
+ }
+ 
+ #include "ctl-expression.inc"
+--- a/declaration-expression.h
++++ b/declaration-expression.h
+@@ -16,6 +16,7 @@
+     int branch;
+     char op[81];
+     size_t count;
++    unsigned missing; /* private preparation mask; never dispatched raw */
+     struct decl_expr_param params[CFG_ARGS];
+ };
+ /* Match once, then map that hit's ORIGINAL CTL row from the SAME effective
+--- a/declaration-expression.inc
++++ b/declaration-expression.inc
+@@ -17,10 +17,10 @@
+     free(candidates); return rc;
+ }
+ /* TU-private mapper. Only actual synchronous matcher/WINDOW results reach it. */
+-static int decl_expr_map_control(const char *raw, struct decl_expr_control *next) {
++static int decl_expr_map_control_scoped(const char *raw, struct decl_expr_control *next,const char *key,cfg_list_approve approve,void *ctx) {
+     struct cfg_row row;
+     if(!raw) return CFG_INVALID;
+-    int rc=cfg_parse_row(raw,&row); if(rc) return rc;
++    int rc=approve?cfg_parse_row_scoped(key,raw,&row,approve,ctx):cfg_parse_row(raw,&row); if(rc) return rc;
+     /* Same original RHS parser; never parse captured speech as a row. */
+     if(row.ref_count!=(size_t)next->match.var_count) { rc=CFG_INVALID; return rc; }
+     for(size_t i=0;i<row.arg_count;i++) {
+@@ -29,7 +29,7 @@
+         if(*arg->ref) {
+             int v=0;
+             while(v<next->match.var_count && strcmp(arg->ref,next->match.vars[v].name)) v++;
+-            if(v==next->match.var_count) { rc=CFG_INVALID; return rc; }
++            if(v==next->match.var_count) { if(!approve)return CFG_INVALID;next->missing|=1U<<i;continue; }
+             value=next->match.vars[v].value; n=strlen(value);
+         }
+         if(n>=sizeof(next->params[i].value)) { rc=CFG_CAPACITY; return rc; }
+@@ -38,6 +38,9 @@
+     }
+     strcpy(next->op,row.op); next->count=row.arg_count;
+     return CFG_OK;
++}
++static int decl_expr_map_control(const char *raw,struct decl_expr_control *next) {
++    return decl_expr_map_control_scoped(raw,next,NULL,NULL,NULL);
+ }
+ int decl_expr_prepare_control(const struct decl_table *t, const char *script, const char *text,
+                                struct decl_expr_control *out) {
+--- a/expression-window.inc
++++ b/expression-window.inc
+@@ -8,6 +8,7 @@
+     char script[65];
+     struct lx06_listen_window *window;
+     struct decl_expr_control prepared;
++    cfg_list_approve approve;void *source_context;char key[81];
+     int processed, ready, cancelled, failed;
+ };
+ static void expr_window_wipe(void *p, size_t n) {
+@@ -24,7 +25,9 @@
+     if(cfg_control_view(c,app,&control) || !control.enabled) return NULL;
+     struct decl_expr_window *w=calloc(1,sizeof(*w));
+     if(!w) return NULL;
+-    strcpy(w->script,script);
++    strcpy(w->script,script);w->approve=approve;w->source_context=source_context;
++    if(snprintf(w->key,sizeof(w->key),"LX06-%s-CTL",app)>=(int)sizeof(w->key))goto bad;
++    for(char *p=w->key;*p;p++)if(*p>='a'&&*p<='z')*p=(char)(*p-'a'+'A');
+     if(approve?decl_compile_rows(c,app,&w->table,approve,source_context):decl_compile(c,app,&w->table)) goto bad;
+     size_t count=w->table.count[DECL_CTL], bytes=0;
+     if(!count || count>CFG_CANDIDATES) goto bad;
+@@ -93,7 +96,7 @@
+             int line=w->table.items[DECL_CTL][index].line;
+             if(line<0 || line>=CFG_CANDIDATES || !w->rows[line]) goto failed;
+             w->prepared.match=value.match; w->prepared.branch=value.branch;
+-            if(decl_expr_map_control(w->rows[line],&w->prepared)) goto failed;
++            if(decl_expr_map_control_scoped(w->rows[line],&w->prepared,w->key,w->approve,w->source_context)) goto failed;
+             w->ready=1;
+         }
+     }
+--- a/expression-guard.h
++++ b/expression-guard.h
+@@ -28,6 +28,12 @@
+  * sink must perform the external owner's remaining checks. */
+ int decl_expr_guard_take(struct decl_expr_guard *, uint64_t owner, uint64_t epoch,
+     int (*sink)(void *, const struct wt1_dispatch *, const struct decl_expr_control *), void *);
++int decl_expr_guard_preparation(struct decl_expr_guard *,struct wt1_dispatch *,struct decl_expr_control *);
++#ifdef LX06_PARAMETER_COMPLETION_FIXTURE
++struct pp_request;struct pp_values;
++int decl_expr_guard_take_prepared(struct decl_expr_guard *,uint64_t,uint64_t,struct pp_request *,
++    int (*)(void *,const struct wt1_dispatch *,const struct pp_values *),void *);
++#endif
+ void decl_expr_guard_cancel(struct decl_expr_guard *, uint64_t);
+ /* Single-threaded synchronous owner only. Close after the active call returns,
+  * never from a callback. Reentrant operations refuse; cancel is deferred until
+--- a/expression-guard.inc
++++ b/expression-guard.inc
+@@ -133,6 +133,7 @@
+     int (*sink)(void *,const struct wt1_dispatch *,const struct decl_expr_control *),void *ctx) {
+     if(!g || g->busy || g->failed || !g->ready || !sink ||
+        owner!=g->delivery.owner || epoch!=g->delivery.epoch) return CFG_INVALID;
++    if(g->control.missing)return CFG_INVALID;
+     g->busy=1; int rc=CFG_INVALID;
+     if(!expr_guard_check(g,0)) {
+         struct expr_guard_sink call={g,sink,ctx};
+@@ -145,6 +146,41 @@
+     }
+     g->busy=0; return rc;
+ }
++#ifdef LX06_PARAMETER_COMPLETION_FIXTURE
++/* The actual PP owner exports through its original validator. No copied hit
++ * or caller-provided ready predicate can authorize a missing raw control. */
++extern int pp_guard_export_consume(struct pp_request *,const struct wt1_dispatch *,
++    int (*)(void *),void *,int (*)(void *,const struct wt1_dispatch *,const struct pp_values *),void *);
++struct expr_guard_prepared_sink {
++    struct decl_expr_guard *guard;struct pp_request *request;
++    int (*sink)(void *,const struct wt1_dispatch *,const struct pp_values *);
++    void *context;
++};
++static int expr_guard_prepared_current(void *ctx) {return expr_guard_check(ctx,0);}
++static int expr_guard_prepared_dispatch(void *ctx,const struct wt1_dispatch *delivery) {
++    struct expr_guard_prepared_sink *call=ctx;
++    return pp_guard_export_consume(call->request,delivery,expr_guard_prepared_current,call->guard,
++        call->sink,call->context);
++}
++int decl_expr_guard_take_prepared(struct decl_expr_guard *g,uint64_t owner,uint64_t epoch,
++    struct pp_request *request,int (*sink)(void *,const struct wt1_dispatch *,const struct pp_values *),void *ctx) {
++    if(!g||g->busy||g->failed||!g->ready||!request||!sink||
++       owner!=g->delivery.owner||epoch!=g->delivery.epoch)return CFG_INVALID;
++    g->busy=1;int rc=CFG_INVALID;
++    if(!expr_guard_check(g,0)) {
++        struct expr_guard_prepared_sink call={g,request,sink,ctx};g->ready=0;
++        rc=wt1_dispatch_take(&g->delivery,owner,epoch,expr_guard_prepared_dispatch,&call);
++        expr_window_wipe(&g->control,sizeof(g->control));
++        if(g->cancelled)expr_guard_revoke(g,0);
++    }
++    g->busy=0;return rc;
++}
++#endif
++int decl_expr_guard_preparation(struct decl_expr_guard *g,struct wt1_dispatch *out,struct decl_expr_control *control) {
++    if(!g||g->busy||g->failed||!g->ready||!out||!control)return CFG_INVALID;
++    g->busy=1;int rc=expr_guard_check(g,0);
++    if(!rc){*out=g->delivery;*control=g->control;}g->busy=0;return rc;
++}
+ void decl_expr_guard_cancel(struct decl_expr_guard *g,uint64_t now) {
+     if(!g) return;
+     g->cancelled=1;

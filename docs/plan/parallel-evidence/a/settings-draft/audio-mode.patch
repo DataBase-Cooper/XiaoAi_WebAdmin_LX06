@@ -1,0 +1,90 @@
+--- a/script-audio-mode.h
++++ b/script-audio-mode.h
+@@ -1,5 +1,10 @@
+ #ifndef LX06_SCRIPT_AUDIO_MODE_H
+ #define LX06_SCRIPT_AUDIO_MODE_H
++#ifndef LX06_TEST_FIXTURE_ONLY
++#error "T21 isolated draft: exclude from production"
++#endif
++#include "ctl-config.h"
++#include <stdlib.h>
+ 
+ #include <stddef.h>
+ #include <string.h>
+@@ -15,7 +20,8 @@
+ };
+ enum lx06_script_phone_app {
+     LX06_PHONE_NONE = 0, LX06_PHONE_DOUBAO, LX06_PHONE_GROK,
+-    LX06_PHONE_CHATGPT, LX06_PHONE_INVALID
++    LX06_PHONE_CHATGPT, LX06_PHONE_QISHUI, LX06_PHONE_OTHER,
++    LX06_PHONE_MULTIPLE, LX06_PHONE_INVALID
+ };
+ struct lx06_script_audio_metadata {
+     enum lx06_script_audio_mode mode;
+@@ -26,42 +32,31 @@
+ }
+ static inline struct lx06_script_audio_metadata
+ lx06_script_audio_parse(const unsigned char *p, size_t n) {
+-    struct lx06_script_audio_metadata result = {LX06_AUDIO_UNSPECIFIED, LX06_PHONE_NONE};
+-    const char *mode_key = "# LX06-AUDIO-MODE: ";
+-    const char *app_key = "# LX06-PHONE-APP: ";
+-    if (!p) { result.mode = LX06_AUDIO_INVALID; return result; }
+-    if (n > 8192) n = 8192;
+-    for (size_t at = 0; at < n && p[at];) {
+-        size_t end = at;
+-        while (end < n && p[end] && p[end] != '\n') end++;
+-        /* A declaration cut by the header budget is never accepted. */
+-        size_t len = end - at;
+-        while (len && (p[at+len-1] == '\r' || p[at+len-1] == ' ' || p[at+len-1] == '\t')) len--;
+-        if (len >= strlen(mode_key) && !memcmp(p+at, mode_key, strlen(mode_key))) {
+-            const unsigned char *v = p+at+strlen(mode_key); size_t size = len-strlen(mode_key);
+-            enum lx06_script_audio_mode value = LX06_AUDIO_INVALID;
+-            if (lx06_meta_equals(v,size,"cloud-e2e")) value = LX06_AUDIO_CLOUD_E2E;
+-            else if (lx06_meta_equals(v,size,"account-text")) value = LX06_AUDIO_ACCOUNT_TEXT;
+-            else if (lx06_meta_equals(v,size,"phone-bridge")) value = LX06_AUDIO_PHONE_BRIDGE;
+-            else if (lx06_meta_equals(v,size,"action")) value = LX06_AUDIO_ACTION;
+-            if (end == n || (result.mode != LX06_AUDIO_UNSPECIFIED && result.mode != value)) value = LX06_AUDIO_INVALID;
+-            result.mode = value;
+-        } else if (len >= strlen(app_key) && !memcmp(p+at, app_key, strlen(app_key))) {
+-            const unsigned char *v = p+at+strlen(app_key); size_t size = len-strlen(app_key);
+-            enum lx06_script_phone_app value = LX06_PHONE_INVALID;
+-            if (lx06_meta_equals(v,size,"doubao")) value = LX06_PHONE_DOUBAO;
+-            else if (lx06_meta_equals(v,size,"grok")) value = LX06_PHONE_GROK;
+-            else if (lx06_meta_equals(v,size,"chatgpt")) value = LX06_PHONE_CHATGPT;
+-            if (end == n || (result.phone_app != LX06_PHONE_NONE && result.phone_app != value)) value = LX06_PHONE_INVALID;
+-            result.phone_app = value;
+-        }
+-        if (end >= n || !p[end]) break;
+-        at = end+1;
++    struct lx06_script_audio_metadata result = {LX06_AUDIO_INVALID, LX06_PHONE_NONE};
++    struct cfg *c = malloc(sizeof(*c));
++    struct cfg_metadata metadata;
++    if (!c) return result;
++    if (cfg_parse((const char *)p,n,c) || cfg_metadata_view(c,&metadata)) goto done;
++    switch (metadata.mode) {
++    case CFG_MODE_UNSPECIFIED: result.mode = LX06_AUDIO_UNSPECIFIED; break;
++    case CFG_MODE_CLOUD_E2E: result.mode = LX06_AUDIO_CLOUD_E2E; break;
++    case CFG_MODE_ACCOUNT_TEXT: result.mode = LX06_AUDIO_ACCOUNT_TEXT; break;
++    case CFG_MODE_PHONE_BRIDGE: result.mode = LX06_AUDIO_PHONE_BRIDGE; break;
++    case CFG_MODE_ACTION: result.mode = LX06_AUDIO_ACTION; break;
++    default: goto done; /* Retain the old diagnostic for unknown modes. */
+     }
+-    if (result.phone_app == LX06_PHONE_INVALID ||
+-        (result.mode == LX06_AUDIO_PHONE_BRIDGE && result.phone_app == LX06_PHONE_NONE) ||
+-        (result.phone_app != LX06_PHONE_NONE && result.mode != LX06_AUDIO_PHONE_BRIDGE))
+-        result.mode = LX06_AUDIO_INVALID;
++    if (metadata.bridge_enabled) {
++        if (c->app_count > 1) result.phone_app = LX06_PHONE_MULTIPLE;
++        else if (!strcmp(c->apps[0],"doubao")) result.phone_app = LX06_PHONE_DOUBAO;
++        else if (!strcmp(c->apps[0],"grok")) result.phone_app = LX06_PHONE_GROK;
++        else if (!strcmp(c->apps[0],"chatgpt")) result.phone_app = LX06_PHONE_CHATGPT;
++        else if (!strcmp(c->apps[0],"qishui")) result.phone_app = LX06_PHONE_QISHUI;
++        else result.phone_app = LX06_PHONE_OTHER;
++    } else if (c->app_count) result.mode = LX06_AUDIO_INVALID;
++    /* OTHER/MULTIPLE identify declarations, never select a legacy provider.
++     * Bridge consumers must retain c and use the per-App effective objects. */
++done:
++    free(c);
+     return result;
+ }
+ static inline const char *lx06_script_audio_name(enum lx06_script_audio_mode mode) {

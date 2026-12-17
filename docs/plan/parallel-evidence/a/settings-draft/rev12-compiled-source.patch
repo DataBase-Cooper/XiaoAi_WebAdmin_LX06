@@ -1,0 +1,245 @@
+--- a/listen-window.h
++++ b/listen-window.h
+@@ -4,6 +4,7 @@
+ #ifndef LX06_LISTEN_WINDOW_H
+ #define LX06_LISTEN_WINDOW_H
+ #include "template-matcher.h"
++#include "matcher-set.h"
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -34,6 +35,13 @@
+ struct lx06_listen_config {
+     const struct lx06_match_candidate *cands; /* caller keeps them alive */
+     int cand_count;
++    /* Private candidate borrows ONE already compiled effective-source set.
++     * Its revision/current/context live for the entire borrow. Never fallback
++     * to recompilation if a set is stale, allocation fails or budget expires. */
++    const struct expr_set *expr_set;
++    uint64_t expr_revision;
++    expr_set_valid_fn expr_valid;
++    void *expr_context;
+     unsigned window_ms; /* compatibility post-speech max, used if max_ms is 0 */
+     struct lx06_listen_asr asr;
+     unsigned start_ms; /* 0 = 5000, then clamped to 1000..15000 */
+--- a/listen-window.c
++++ b/listen-window.c
+@@ -36,6 +36,8 @@
+ struct lx06_listen_window *lx06_listen_open(const struct lx06_listen_config *cfg, uint64_t now) {
+     struct lx06_listen_window *w;
+     if (!cfg || !cfg->asr.open || !cfg->asr.close || !cfg->asr.poll) return NULL;
++    if (cfg->expr_set && (!cfg->expr_revision || !cfg->expr_valid ||
++        !cfg->expr_valid(cfg->expr_context,cfg->expr_revision))) return NULL;
+     w = calloc(1, sizeof(*w));
+     if (!w) return NULL;
+     w->cfg = *cfg;
+@@ -56,8 +58,11 @@
+ static void consider(struct lx06_listen_window *w, const char *text) {
+     struct lx06_match_result mr;
+     int branch=-1;
+-    if (lx06_expr_template_match(text, w->cfg.cands, w->cfg.cand_count,
+-                                  &mr, &branch, EXPR_MATCH_STEPS) != 0) {
++    int rc=w->cfg.expr_set?
++        lx06_expr_set_match(w->cfg.expr_set,text,w->cfg.expr_revision,w->cfg.expr_valid,
++                            w->cfg.expr_context,&mr,&branch,EXPR_MATCH_STEPS):
++        lx06_expr_template_match(text,w->cfg.cands,w->cfg.cand_count,&mr,&branch,EXPR_MATCH_STEPS);
++    if (rc != 0) {
+         finish(w, LX06_LISTEN_ASR_FAIL, LX06_PROMPT_ASR);
+         return;
+     }
+--- a/declaration-expression.inc
++++ b/declaration-expression.inc
+@@ -17,14 +17,14 @@
+     free(candidates); return rc;
+ }
+ /* TU-private mapper. Only actual synchronous matcher/WINDOW results reach it. */
+-static int decl_expr_map_control(const char *raw, struct decl_expr_control *next) {
+-    struct cfg_row row;
+-    if(!raw) return CFG_INVALID;
+-    int rc=cfg_parse_row(raw,&row); if(rc) return rc;
++static int decl_expr_map_args(const char *raw,const char *op,size_t refs,size_t count,
++                              const struct cfg_arg *args,struct decl_expr_control *next) {
++    if(!raw || !op || (count && !args) || count>CFG_ARGS) return CFG_INVALID;
++    int rc=CFG_OK;
+     /* Same original RHS parser; never parse captured speech as a row. */
+-    if(row.ref_count!=(size_t)next->match.var_count) { rc=CFG_INVALID; return rc; }
+-    for(size_t i=0;i<row.arg_count;i++) {
+-        const struct cfg_arg *arg=&row.args[i];
++    if(refs!=(size_t)next->match.var_count) { rc=CFG_INVALID; return rc; }
++    for(size_t i=0;i<count;i++) {
++        const struct cfg_arg *arg=&args[i];
+         const char *value=raw+arg->offset; size_t n=arg->length;
+         if(*arg->ref) {
+             int v=0;
+@@ -36,8 +36,15 @@
+         strcpy(next->params[i].key,arg->key);
+         memcpy(next->params[i].value,value,n); /* calloc supplies terminator */
+     }
+-    strcpy(next->op,row.op); next->count=row.arg_count;
++    strcpy(next->op,op); next->count=count;
+     return CFG_OK;
++}
++static int decl_expr_map_control(const char *raw,struct decl_expr_control *next) {
++    struct cfg_row row;
++    if(!raw) return CFG_INVALID;
++    int rc=cfg_parse_row(raw,&row);
++    if(!rc) rc=decl_expr_map_args(raw,row.op,row.ref_count,row.arg_count,row.args,next);
++    memset(&row,0,sizeof(row)); return rc;
+ }
+ int decl_expr_prepare_control(const struct decl_table *t, const char *script, const char *text,
+                                struct decl_expr_control *out) {
+--- a/expression-window.inc
++++ b/expression-window.inc
+@@ -1,11 +1,27 @@
+ /* Included only in the original declaration-reader TU, after its one mapper. */
+ #include "expression-window.h"
++#ifndef LX06_REV12_COMPILED_SOURCE_FIXTURE
++#error "compiled retained-source WINDOW is fixture-only"
++#endif
++#include "matcher-set.h"
++#define EXPR_WINDOW_MAP_BYTES (256u*1024u)
++/* Compact original parsed RHS: retain only used args, no reparse at HIT. */
++struct expr_window_map {
++    size_t refs,count;
++    char op[81];
++    struct cfg_arg args[];
++};
+ struct decl_expr_window {
+     struct decl_table table;
+     struct lx06_match_candidate candidates[CFG_CANDIDATES];
+     char *rows[CFG_CANDIDATES]; /* unique ORIGINAL CTL rows, indexed by line */
+     char script[65];
+     struct lx06_listen_window *window;
++    struct expr_set *compiled;
++    struct expr_window_map *maps[CFG_CANDIDATES];
++    uint64_t revision;
++    expr_set_valid_fn valid;
++    void *context;
+     struct decl_expr_control prepared;
+     int processed, ready, cancelled, failed;
+ };
+@@ -13,9 +29,17 @@
+     volatile unsigned char *s=p;
+     while(n--) *s++=0;
+ }
+-struct decl_expr_window *decl_expr_window_open(const struct cfg *c, const char *app,
+-    const char *script, const struct lx06_listen_asr *asr, uint64_t now) {
+-    if(!c || !app || !script || !asr) return NULL;
++static int expr_window_current(void *ctx,uint64_t revision) {
++    struct decl_expr_window *w=ctx;
++    return revision==w->revision && !w->cancelled && !w->failed &&
++        (!w->valid || w->valid(w->context,revision));
++}
++/* The original public private-fixture signature remains below. Guarded
++ * callers supply the lifetime owner's revision/current callback here. */
++static struct decl_expr_window *decl_expr_window_open_current(const struct cfg *c,const char *app,
++    const char *script,const struct lx06_listen_asr *asr,uint64_t now,
++    uint64_t revision,expr_set_valid_fn valid,void *context) {
++    if(!c || !app || !script || !asr || !revision) return NULL;
+     size_t length=strnlen(script,65);
+     if(!length || length>64 || !cfg_utf8_valid(script,length)) return NULL;
+     struct cfg_control control;
+@@ -23,8 +47,9 @@
+     struct decl_expr_window *w=calloc(1,sizeof(*w));
+     if(!w) return NULL;
+     strcpy(w->script,script);
++    w->revision=revision; w->valid=valid; w->context=context;
+     if(decl_compile(c,app,&w->table)) goto bad;
+-    size_t count=w->table.count[DECL_CTL], bytes=0;
++    size_t count=w->table.count[DECL_CTL], bytes=0, map_bytes=0;
+     if(!count || count>CFG_CANDIDATES) goto bad;
+     for(size_t i=0;i<count;i++) {
+         if(decl_candidate(&w->table,DECL_CTL,i,w->script,&w->candidates[i])) goto bad;
+@@ -38,19 +63,41 @@
+             w->rows[line]=malloc(n);
+             if(!w->rows[line]) goto bad;
+             memcpy(w->rows[line],raw,n); bytes+=n;
++            struct cfg_row row;
++            if(cfg_parse_row(raw,&row)) goto bad;
++            size_t map_size=sizeof(struct expr_window_map)+row.arg_count*sizeof(struct cfg_arg);
++            if(map_size>EXPR_WINDOW_MAP_BYTES-map_bytes) goto bad;
++            w->maps[line]=malloc(map_size);
++            if(!w->maps[line]) goto bad;
++            memset(w->maps[line],0,map_size);
++            w->maps[line]->refs=row.ref_count; w->maps[line]->count=row.arg_count;
++            strcpy(w->maps[line]->op,row.op);
++            memcpy(w->maps[line]->args,row.args,row.arg_count*sizeof(struct cfg_arg));
++            expr_window_wipe(&row,sizeof(row)); map_bytes+=map_size;
+         }
+     }
+     /* No borrowed cfg/transport pointer survives open. The rows and phrases
+      * above came together from the one effective object, before any ASR call. */
+     w->table.source=NULL;
++    /* All rows compile before opening a live reader. Fail the entire snapshot
++     * on any bad tail row/list/arena failure; no prefix or legacy fallback. */
++    if(!expr_window_current(w,revision) ||
++       lx06_expr_set_build(w->candidates,(int)count,revision,EXPR_SET_MAX_BYTES,&w->compiled) ||
++       !expr_window_current(w,revision)) goto bad;
+     struct lx06_listen_config config={0};
+-    config.cands=w->candidates; config.cand_count=(int)count; config.asr=*asr;
++    config.cands=w->candidates; config.cand_count=(int)count;
++    config.expr_set=w->compiled; config.expr_revision=revision;
++    config.expr_valid=expr_window_current; config.expr_context=w; config.asr=*asr;
+     config.start_ms=control.start_ms; config.max_ms=control.max_ms;
+     w->window=lx06_listen_open(&config,now);
+     if(!w->window) goto bad;
+     return w;
+ bad:
+     decl_expr_window_close(w); return NULL;
++}
++struct decl_expr_window *decl_expr_window_open(const struct cfg *c,const char *app,
++    const char *script,const struct lx06_listen_asr *asr,uint64_t now) {
++    return decl_expr_window_open_current(c,app,script,asr,now,1,NULL,NULL);
+ }
+ int decl_expr_window_feed(struct decl_expr_window *w, const void *pcm, size_t bytes, uint64_t now) {
+     if(!w || w->cancelled || w->failed) return CFG_INVALID;
+@@ -77,7 +124,9 @@
+             int line=w->table.items[DECL_CTL][index].line;
+             if(line<0 || line>=CFG_CANDIDATES || !w->rows[line]) goto failed;
+             w->prepared.match=value.match; w->prepared.branch=value.branch;
+-            if(decl_expr_map_control(w->rows[line],&w->prepared)) goto failed;
++            const struct expr_window_map *map=w->maps[line];
++            if(!map || decl_expr_map_args(w->rows[line],map->op,map->refs,map->count,
++                                          map->args,&w->prepared)) goto failed;
+             w->ready=1;
+         }
+     }
+@@ -106,9 +155,15 @@
+ }
+ void decl_expr_window_close(struct decl_expr_window *w) {
+     if(!w) return;
++    /* Reader callbacks may still use owner/source/set. Close it first. */
+     lx06_listen_close(w->window);
++    lx06_expr_set_free(w->compiled);
+     for(size_t i=0;i<CFG_CANDIDATES;i++) if(w->rows[i]) {
+         expr_window_wipe(w->rows[i],strlen(w->rows[i])); free(w->rows[i]);
+     }
++    for(size_t i=0;i<CFG_CANDIDATES;i++) if(w->maps[i]) {
++        size_t n=sizeof(*w->maps[i])+w->maps[i]->count*sizeof(struct cfg_arg);
++        expr_window_wipe(w->maps[i],n); free(w->maps[i]);
++    }
+     expr_window_wipe(w,sizeof(*w)); free(w);
+ }
+--- a/expression-guard.inc
++++ b/expression-guard.inc
+@@ -26,6 +26,10 @@
+         out->match.index=-1; out->branch=-1;
+     }
+ }
++static int expr_guard_compiled_current(void *ctx,uint64_t revision) {
++    struct decl_expr_guard *g=ctx;
++    return revision==g->delivery.epoch && !expr_guard_check(g,0);
++}
+ struct decl_expr_guard *decl_expr_guard_open(bound_resolve resolve, void *resolve_ctx,
+     const char *app, const char *script, const char *source, const char *wake_text,
+     uint64_t owner, uint64_t epoch, bound_current current, void *ctx,
+@@ -41,7 +45,8 @@
+     if(expr_guard_check(g,now) ||
+        resolve(resolve_ctx,g->delivery.script,owner,epoch,&effective) || !effective ||
+        expr_guard_check(g,now)) goto bad;
+-    g->inner=decl_expr_window_open(effective,selected_app,g->delivery.script,asr,now);
++    g->inner=decl_expr_window_open_current(effective,selected_app,g->delivery.script,asr,now,
++        epoch,expr_guard_compiled_current,g);
+     if(!g->inner || expr_guard_check(g,now)) goto bad;
+     g->delivery.legacy=0; g->delivery.match.kind=LX06_MATCH_NONE;
+     g->delivery.match.index=-1; g->busy=0; return g;

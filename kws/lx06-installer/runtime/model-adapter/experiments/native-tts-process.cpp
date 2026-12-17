@@ -1,0 +1,787 @@
+/* Standalone, isolated SDK worker RESEARCH SKELETON. Not in firmware.
+ *
+ * CLI: native-tts-process --factory-smoke <exact-checked-SDK-path>
+ *      native-tts-process --url-probe <exact-checked-SDK-path>
+ *                        [--post-delay-ms N]  (0..3000, default 1500)
+ * stdin: one protected local snapshot JSON, EOF, at most 96 KiB.
+ * stdout: bounded local JSONL only. Never forward this stream to public logs.
+ * The external runner MUST verify the exact SDK hash. Factory-smoke must run
+ * with all network denied; URL mode needs an explicit controlled allowance.
+ * --factory-smoke never starts an Engine, posts an Event, reads miio files,
+ * downloads/plays a URL, forwards an official callback, or accepts binary.
+ * --url-probe explicitly permits one independent cloud TTS request, using
+ * only this speaker's nominated read-only miio cache. It emits URL metadata
+ * only, holds the URL in process RAM, and never downloads or plays audio.
+ *
+ * Config (48 bytes) and ClientInfo (108 bytes) match the offline-verified
+ * original allocations. Config uses its named C1 + ConfigSnapshot.restore.
+ * ClientInfo uses the audited zero/vtable inline ctor + named fromJson, and
+ * the audited non-deleting D1 followed by deletion of the guard block base.
+ * Config has no proven deleter and remains alive until _exit (one per worker).
+ * Never substitute base Engine stub functions for actual object vslots.
+ *
+ * Build this executable with -rdynamic: its named Instruction::build wrapper
+ * captures bounded JSON in this process only when named toJson is absent.
+ * No object bytes/layouts are read to reconstruct an Instruction.
+ */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#ifdef __arm__
+#define __libc_single_threaded lx06_native_process_single_threaded
+#endif
+#include <memory>
+#ifdef __arm__
+#undef __libc_single_threaded
+extern "C" {
+__attribute__((visibility("hidden"))) char lx06_native_process_single_threaded = 0;
+}
+#endif
+
+#include <json/json.h>
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <map>
+#include <mutex>
+#include <new>
+#include <poll.h>
+#include <string>
+#include <time.h>
+#include <unistd.h>
+#include "native-config-snapshot.hpp"
+#include "native-sdk-capabilities.hpp"
+
+#define LX06_INSTRUCTION_BUILD "_ZN4aivs11Instruction5buildERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERSt10shared_ptrIS0_E"
+
+namespace {
+using Opaque = std::shared_ptr<void>;
+using Capability = lx06_native_sdk::Capability;
+constexpr char kSdkHash[] = "6ba3668e9fc39d5580bfd0ee79bee1b54e1f6ee76a13dee805a3c945e4a5eb45";
+constexpr std::size_t kMaxInput = 96 * 1024;
+constexpr std::size_t kConfigBytes = 48, kClientBytes = 108, kGuardBytes = 16;
+constexpr unsigned char kBefore = 0xa5, kAfter = 0x5a;
+constexpr char kFactory[] = "_ZN4aivs6Engine6createERSt10shared_ptrINS_10AivsConfigEERS1_INS_8Settings10ClientInfoEEi";
+constexpr char kClientFromJson[] = "_ZN4aivs8Settings10ClientInfo8fromJsonERKN4Json5ValueE";
+constexpr char kClientVtable[] = "_ZTVN4aivs8Settings10ClientInfoE";
+constexpr char kEngineVtable[] = "_ZTVN4aivs6EngineE";
+constexpr char kRegister[] = "_ZN4aivs6Engine18registerCapabilityESt10shared_ptrINS_10CapabilityEE";
+constexpr char kStart[] = "_ZN4aivs6Engine5startEv";
+constexpr char kPost[] = "_ZN4aivs6Engine9postEventERSt10shared_ptrINS_5EventEE";
+constexpr char kRelease[] = "_ZN4aivs6Engine7releaseEv";
+constexpr char kInstructionToJson[] = "_ZNK4aivs11Instruction6toJsonERN4Json5ValueE";
+constexpr char kAuthName[] = "_ZN4aivs14AuthCapability4NAMEB5cxx11E";
+constexpr char kStorageName[] = "_ZN4aivs17StorageCapability4NAMEB5cxx11E";
+constexpr char kInstructionName[] = "_ZN4aivs21InstructionCapability4NAMEB5cxx11E";
+constexpr char kEventBuild[] = "_ZN4aivs5Event5buildERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERSt10shared_ptrIS0_E";
+using Factory = Opaque (*)(Opaque&, Opaque&, int);
+using Ctor = void (*)(void*);
+using FromJson = bool (*)(void*, const Json::Value&);
+using ToJson = bool (*)(const void*, Json::Value&);
+using Builder = bool (*)(const std::string&, Opaque&);
+using D1 = void (*)(void*);
+using Register = bool (*)(void*, std::shared_ptr<Capability>);
+using Release = void (*)(void*);
+using Start = bool (*)(void*);
+using Post = bool (*)(void*, Opaque&);
+volatile std::sig_atomic_t cancel_requested = 0;
+
+void on_termination(int) { cancel_requested = 1; }
+
+struct Options {
+  bool url_probe = false;
+  unsigned post_delay_ms = 1500;
+};
+
+bool parse_delay(const char* text, unsigned& value) {
+  if (!text || !*text || std::strlen(text) > 4) return false;
+  unsigned parsed = 0;
+  for (const char* at = text; *at; ++at) {
+    if (*at < '0' || *at > '9') return false;
+    parsed = parsed * 10 + static_cast<unsigned>(*at - '0');
+  }
+  if (parsed > 3000) return false;
+  value = parsed; return true;
+}
+
+bool parse_options(int argc, char** argv, Options& options) {
+  if (argc < 3) return false;
+  if (!std::strcmp(argv[1], "--factory-smoke")) return argc == 3;
+  if (std::strcmp(argv[1], "--url-probe")) return false;
+  options.url_probe = true;
+  if (argc == 3) return true;
+  if (argc == 5 && !std::strcmp(argv[3], "--post-delay-ms"))
+    return parse_delay(argv[4], options.post_delay_ms);
+  constexpr char prefix[] = "--post-delay-ms=";
+  if (argc == 4 && !std::strncmp(argv[3], prefix, sizeof(prefix) - 1))
+    return parse_delay(argv[3] + sizeof(prefix) - 1, options.post_delay_ms);
+  return false;
+}
+
+#ifdef __arm__
+static_assert(sizeof(Json::Value) == 24, "ARM JsonCpp 1.8.4 ABI mismatch");
+static_assert(sizeof(std::string) == 24, "ARM C++11 string ABI mismatch");
+static_assert(sizeof(Opaque) == 8, "ARM shared_ptr ABI mismatch");
+#endif
+
+std::uint64_t now_ms() {
+  timespec ts{};
+  if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0;
+  return static_cast<std::uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+class IpcOutput {
+ public:
+  IpcOutput() : fd_(dup(STDOUT_FILENO)) {
+    if (fd_ >= 0) {
+      const int flags = fcntl(fd_, F_GETFL, 0);
+      if (flags < 0 || fcntl(fd_, F_SETFL, flags | O_NONBLOCK) < 0) {
+        close(fd_); fd_ = -1;
+      }
+    }
+  }
+  bool ready() const { return fd_ >= 0; }
+  bool emit(const Json::Value& value) noexcept {
+    try {
+      Json::FastWriter writer;
+      const std::string line = writer.write(value);
+      if (line.size() > 8192) return false;
+      std::lock_guard<std::mutex> guard(mutex_);
+      if (line.size() > 64 * 1024 - bytes_) return false;
+      std::size_t offset = 0;
+      const std::uint64_t deadline = now_ms() + 250;
+      while (offset < line.size()) {
+        const ssize_t n = write(fd_, line.data() + offset, line.size() - offset);
+        if (n > 0) { offset += static_cast<std::size_t>(n); continue; }
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+          if (now_ms() >= deadline) return false;
+          pollfd poller{fd_, POLLOUT, 0};
+          if (poll(&poller, 1, 20) >= 0) continue;
+          if (errno == EINTR) continue;
+        }
+        return false;
+      }
+      bytes_ += line.size();
+      return true;
+    } catch (...) { return false; }
+  }
+  void phase(const char* name, bool ok = true) {
+    Json::Value item(Json::objectValue);
+    item["type"] = "phase"; item["name"] = name; item["ok"] = ok;
+    item["monotonic_ms"] = Json::UInt64(now_ms());
+    emit(item);
+  }
+
+ private:
+  int fd_;
+  std::size_t bytes_ = 0;
+  std::mutex mutex_;
+};
+
+// SDK diagnostics must never share the local protocol channel. The worker
+// intentionally keeps this redirection until _exit, including late SDK logs.
+bool suppress_sdk_output() {
+  std::fflush(stdout); std::fflush(stderr);
+  const int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool ok = dup2(fd, STDOUT_FILENO) >= 0 && dup2(fd, STDERR_FILENO) >= 0;
+  close(fd); return ok;
+}
+
+bool read_input(std::string& input) {
+  char block[2048];
+  const std::uint64_t deadline = now_ms() + 5000;
+  for (;;) {
+    if (cancel_requested || now_ms() >= deadline) return false;
+    pollfd poller{STDIN_FILENO, POLLIN, 0};
+    const int ready = poll(&poller, 1, 100);
+    if (ready < 0) { if (errno == EINTR) continue; return false; }
+    if (!ready) continue;
+    const ssize_t n = read(STDIN_FILENO, block, sizeof(block));
+    if (n == 0) return !input.empty();
+    if (n < 0) { if (errno == EINTR) continue; return false; }
+    const std::size_t size = static_cast<std::size_t>(n);
+    if (size > kMaxInput - input.size() || std::memchr(block, '\0', size)) return false;
+    input.append(block, size);
+  }
+}
+
+bool no_decoded_nul(const Json::Value& value, unsigned depth = 0) {
+  if (depth > 32) return false;
+  if (value.isString()) return value.asString().find('\0') == std::string::npos;
+  if (value.isObject()) {
+    for (const std::string& name : value.getMemberNames()) {
+      if (name.find('\0') != std::string::npos || !no_decoded_nul(value[name], depth + 1)) return false;
+    }
+  } else if (value.isArray()) {
+    for (const auto& item : value) if (!no_decoded_nul(item, depth + 1)) return false;
+  }
+  return true;
+}
+
+bool strict_json(const std::string& text, Json::Value& output) {
+  if (text.empty() || text.find('\0') != std::string::npos) return false;
+  Json::CharReaderBuilder builder;
+  builder["collectComments"] = false;
+  builder["allowComments"] = false;
+  builder["strictRoot"] = true;
+  builder["failIfExtra"] = true;
+  builder["rejectDupKeys"] = true;
+  builder["allowSpecialFloats"] = false;
+  builder["allowDroppedNullPlaceholders"] = false;
+  builder["allowNumericKeys"] = false;
+  builder["stackLimit"] = 64;
+  std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+  std::string errors; // Not exported: parser errors can include snapshot data.
+  return reader && reader->parse(text.data(), text.data() + text.size(), &output, &errors) &&
+         no_decoded_nul(output);
+}
+
+bool snapshot_schema(const Json::Value& snapshot) {
+  return snapshot.isObject() && snapshot.size() == 5 &&
+      snapshot["schema"].isInt() && snapshot["schema"].asInt() == 1 &&
+      snapshot["sdk_sha256"].isString() && snapshot["sdk_sha256"].asString() == kSdkHash &&
+      snapshot["factory_type"].isInt() && snapshot["factory_type"].asInt() == 2 &&
+      snapshot["config"].isArray() && snapshot["client"].isObject();
+}
+
+struct GuardedSpan {
+  unsigned char* base = nullptr;
+  unsigned char* object = nullptr;
+  std::size_t size = 0;
+  static GuardedSpan allocate(std::size_t size) {
+    GuardedSpan span;
+    span.base = static_cast<unsigned char*>(::operator new(kGuardBytes + size + kGuardBytes));
+    span.object = span.base + kGuardBytes; span.size = size;
+    std::memset(span.base, kBefore, kGuardBytes);
+    std::memset(span.object, 0xcc, size);
+    std::memset(span.object + size, kAfter, kGuardBytes);
+    return span;
+  }
+  bool guards() const {
+    return base && std::all_of(base, object, [](unsigned char c) { return c == kBefore; }) &&
+        std::all_of(object + size, object + size + kGuardBytes,
+                    [](unsigned char c) { return c == kAfter; });
+  }
+};
+
+class InstructionCapture {
+  struct Entry { std::weak_ptr<void> identity; std::string json; };
+  std::map<const void*, Entry> entries_;
+  std::size_t bytes_ = 0;
+  std::mutex mutex_;
+  void prune() {
+    for (auto it = entries_.begin(); it != entries_.end();) {
+      if (it->second.identity.expired()) {
+        bytes_ -= it->second.json.size(); it = entries_.erase(it);
+      } else ++it;
+    }
+  }
+ public:
+  std::atomic<unsigned> builds{0};
+  bool capture(const Opaque& object, const std::string& json) {
+    if (!object || json.empty() || json.size() > 16 * 1024 || json.find('\0') != std::string::npos) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    prune();
+    auto existing = entries_.find(object.get());
+    const std::size_t old = existing == entries_.end() ? 0 : existing->second.json.size();
+    if ((existing == entries_.end() && entries_.size() >= 16) ||
+        json.size() > 128 * 1024 - (bytes_ - old)) return false;
+    entries_[object.get()] = {object, json};
+    bytes_ = bytes_ - old + json.size(); ++builds; return true;
+  }
+  bool take(const Opaque& object, std::string& json) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(object.get());
+    if (it == entries_.end()) return false;
+    const Opaque identity = it->second.identity.lock();
+    const bool same = identity && identity.get() == object.get() &&
+        !identity.owner_before(object) && !object.owner_before(identity);
+    bytes_ -= it->second.json.size();
+    if (same) json.swap(it->second.json);
+    entries_.erase(it); return same;
+  }
+  std::size_t size() {
+    std::lock_guard<std::mutex> lock(mutex_); prune(); return entries_.size();
+  }
+  void clear() {
+    std::lock_guard<std::mutex> lock(mutex_); entries_.clear(); bytes_ = 0;
+  }
+};
+
+// Do not rely on executable .init_array with the research runner's manually
+// linked modern Scrt1 + stock glibc 2.25 startup. An unconstructed global map
+// has a null begin pointer rather than its empty-tree sentinel (gdb evidence
+// from factory smoke attempt 3). Construct this explicitly in main instead.
+InstructionCapture* capture_state = nullptr;
+Builder sdk_instruction_build = nullptr;
+
+bool http_url(const std::string& url) {
+  if (url.size() > 4096 || url.find('\0') != std::string::npos) return false;
+  const std::size_t scheme = url.compare(0, 8, "https://") == 0 ? 8 :
+                             url.compare(0, 7, "http://") == 0 ? 7 : 0;
+  if (!scheme || url.size() <= scheme || url[scheme] == '/' || url[scheme] == '?' || url[scheme] == '#') return false;
+  for (const unsigned char c : url) if (c <= 0x20 || c == 0x7f) return false;
+  return true;
+}
+
+class InstructionAdapter final : public Capability {
+  const std::string name_;
+  const ToJson to_json_;
+  IpcOutput& output_;
+  const bool metadata_only_;
+  std::mutex request_mutex_;
+  std::string expected_request_, private_url_;
+ public:
+  std::atomic<unsigned> urls{0}, rejected{0}, binary_rejected{0};
+  std::atomic<unsigned> association_rejected{0};
+  std::atomic<std::uint64_t> url_received_ms{0};
+  InstructionAdapter(std::string name, ToJson to_json, IpcOutput& output, bool metadata_only)
+      : name_(std::move(name)), to_json_(to_json), output_(output), metadata_only_(metadata_only) {}
+  const std::string& getName() const noexcept override { return name_; }
+  void arm_request(const std::string& id) {
+    std::lock_guard<std::mutex> lock(request_mutex_);
+    expected_request_ = id; private_url_.clear();
+  }
+  void clear_private_url() {
+    std::lock_guard<std::mutex> lock(request_mutex_);
+    lx06_native_sdk::capability_detail::wipe(private_url_);
+    expected_request_.clear();
+  }
+  virtual bool process(Opaque& instruction) noexcept {
+    try {
+      if (!instruction) { ++rejected; return false; }
+      Json::Value json;
+      std::string captured;
+      const bool captured_ok = capture_state && capture_state->take(instruction, captured);
+      const bool parsed = to_json_ ? to_json_(instruction.get(), json) :
+          captured_ok && strict_json(captured, json);
+      if (!parsed || !json.isObject() || !no_decoded_nul(json)) { ++rejected; return false; }
+      const Json::Value& header = json["header"];
+      const Json::Value& payload = json["payload"];
+      if (!header.isObject() || !header["namespace"].isString() ||
+          !header["name"].isString()) { ++rejected; return false; }
+      // Unknown instructions have no official callback side effect.
+      if (header["namespace"].asString() != "SpeechSynthesizer" ||
+          header["name"].asString() != "Speak") return true;
+      if (!payload.isObject() || !payload["url"].isString() ||
+          !http_url(payload["url"].asString())) { ++rejected; return false; }
+      std::string owned_request;
+      if (metadata_only_) {
+        std::lock_guard<std::mutex> lock(request_mutex_);
+        // An instruction's own header.id can differ from the Event id. Only
+        // exact dialog_id correlation authorizes a URL for this live probe.
+        if (expected_request_.empty() || !header["dialog_id"].isString() ||
+            header["dialog_id"].asString() != expected_request_ ||
+            (header.isMember("request_id") &&
+             (!header["request_id"].isString() || header["request_id"].asString() != expected_request_))) {
+          ++association_rejected; return false;
+        }
+        if (!private_url_.empty()) { ++association_rejected; return false; }
+        private_url_ = payload["url"].asString();
+        owned_request = expected_request_;
+      }
+      Json::Value message(Json::objectValue);
+      message["type"] = metadata_only_ ? "instruction_url_metadata" : "instruction_url";
+      message["source"] = to_json_ ? "named_to_json" : "bounded_build_capture";
+      message["monotonic_ms"] = Json::UInt64(now_ms());
+      if (metadata_only_) {
+        message["url_bytes"] = Json::UInt(payload["url"].asString().size());
+        message["event_id"] = owned_request;
+      } else {
+        // Factory-smoke fixture only; no real cloud URL is ever emitted.
+        message["url"] = payload["url"];
+      }
+      for (const char* key : {"id", "dialog_id", "request_id"}) {
+        if (header.isMember(key)) {
+          if (!header[key].isString() || header[key].asString().size() > 128) {
+            ++rejected; return false;
+          }
+          message["header"][key] = header[key];
+        }
+      }
+      if (!output_.emit(message)) { ++rejected; return false; }
+      url_received_ms.store(now_ms());
+      ++urls; return true;
+    } catch (...) { ++rejected; return false; }
+  }
+  virtual bool process(const std::uint8_t*, std::uint32_t) noexcept {
+    ++binary_rejected; return false;
+  }
+};
+
+struct EngineSlots {
+  // Exact SDK ELF symbol _ZTVN4aivs6EngineE has st_size=104 (0x68):
+  // 2 metadata words + 24 function words on ARM32. The external fingerprint
+  // runner must check this symbol size as well as the exact library hash.
+  static constexpr int kBaseMethodSlots = 24;
+  static constexpr unsigned kBaseSymbolBytes = 104;
+  int reg = -1, start = -1, post = -1, release = -1;
+  void *reg_stub = nullptr, *start_stub = nullptr, *post_stub = nullptr, *release_stub = nullptr;
+  void* sdk_base = nullptr;
+  bool resolve(void* sdk) {
+    void** table = static_cast<void**>(dlsym(sdk, kEngineVtable));
+    reg_stub = dlsym(sdk, kRegister); start_stub = dlsym(sdk, kStart);
+    post_stub = dlsym(sdk, kPost); release_stub = dlsym(sdk, kRelease);
+    if (!table || !reg_stub || !start_stub || !post_stub || !release_stub) return false;
+    Dl_info identity{};
+    if (!dladdr(dlsym(sdk, kFactory), &identity) || !identity.dli_fbase) return false;
+    sdk_base = identity.dli_fbase;
+    if (!dladdr(table, &identity) || identity.dli_fbase != sdk_base) return false;
+    for (int i = 0; i < kBaseMethodSlots; ++i) {
+      if (table[i + 2] == reg_stub) { if (reg >= 0) return false; reg = i; }
+      if (table[i + 2] == start_stub) { if (start >= 0) return false; start = i; }
+      if (table[i + 2] == post_stub) { if (post >= 0) return false; post = i; }
+      if (table[i + 2] == release_stub) { if (release >= 0) return false; release = i; }
+    }
+    return reg >= 0 && start >= 0 && post >= 0 && release >= 0;
+  }
+  bool actual(void* object) const {
+    if (!object) return false;
+    void** table = *static_cast<void***>(object);
+    if (!(table && table[reg] && table[reg] != reg_stub &&
+        table[start] && table[start] != start_stub && table[post] && table[post] != post_stub &&
+        table[release] && table[release] != release_stub)) return false;
+    Dl_info identity{};
+    if (!dladdr(table, &identity) || identity.dli_fbase != sdk_base) return false;
+    for (const int slot : {reg, start, post, release})
+      if (!dladdr(table[slot], &identity) || identity.dli_fbase != sdk_base) return false;
+    return true;
+  }
+};
+
+// The state deliberately outlives all early failure paths. On an unknown SDK
+// lifecycle, _exit reclaims the isolated process rather than guessing cleanup.
+struct WorkerState {
+  GuardedSpan config_span, client_span;
+  Opaque config, client, engine;
+  std::shared_ptr<lx06_native_sdk::ReadOnlyMiioAuth> auth;
+  std::shared_ptr<lx06_native_sdk::MemoryStorage> storage;
+  std::shared_ptr<InstructionAdapter> instruction;
+  EngineSlots slots;
+  Release actual_release = nullptr;
+  bool release_started = false;
+  bool factory_created = false, released = false, engine_reclaimed = false;
+  bool url_probe = false, start_called = false, started = false, post_called = false, posted = false;
+  unsigned post_delay_ms = 0;
+  std::string event_id;
+  Opaque probe_event;
+  std::uint64_t start_enter_ms = 0, start_return_ms = 0, post_ms = 0;
+  bool registered_auth = false, registered_storage = false, registered_instruction = false;
+  bool capture_selftest = false, client_destroyed = false, client_guards = true;
+};
+
+void cleanup_known_engine(WorkerState& state) {
+  if (state.engine && state.actual_release && !state.release_started) {
+    state.release_started = true;
+    state.actual_release(state.engine.get());
+    state.released = true;
+  }
+  if (state.engine && state.released) {
+    std::weak_ptr<void> retired = state.engine;
+    state.engine.reset();
+    state.engine_reclaimed = retired.expired();
+  }
+  if (state.released && state.engine_reclaimed) {
+    state.auth.reset(); state.storage.reset();
+    state.client.reset();
+    state.config.reset(); // Deliberate no-op Config deleter, research only.
+    state.probe_event.reset();
+    if (state.instruction) state.instruction->clear_private_url();
+    if (capture_state) capture_state->clear();
+  }
+}
+
+bool sdk_name(void* sdk, const char* symbol, std::string& name) {
+  const auto* value = static_cast<const std::string*>(dlsym(sdk, symbol));
+  if (!value || value->empty() || value->size() > 128 || value->find('\0') != std::string::npos) return false;
+  name = *value; return true;
+}
+
+[[noreturn]] void finish(IpcOutput& output, WorkerState& state, const char* status, int code) {
+  try { cleanup_known_engine(state); }
+  catch (...) { status = "cleanup_exception"; code = 1; }
+  Json::Value result(Json::objectValue);
+  result["type"] = state.url_probe ? "native_url_probe_result" : "factory_smoke_result";
+  result["mode"] = state.url_probe ? "url_probe" : "factory_smoke";
+  result["monotonic_ms"] = Json::UInt64(now_ms());
+  result["status"] = status; result["passed"] = code == 0;
+  result["sdk_fingerprint_policy"] = "external runner must verify exact hash";
+  result["factory_type"] = 2;
+  result["factory_created"] = state.factory_created;
+  result["engine_released"] = state.released;
+  result["engine_reclaimed"] = state.engine_reclaimed;
+  result["registered"]["auth"] = state.registered_auth;
+  result["registered"]["storage"] = state.registered_storage;
+  result["registered"]["instruction"] = state.registered_instruction;
+  result["slots"]["register"] = state.slots.reg;
+  result["slots"]["start"] = state.slots.start;
+  result["slots"]["post"] = state.slots.post;
+  result["slots"]["release"] = state.slots.release;
+  result["engine_base_vtable_expected_symbol_bytes"] = EngineSlots::kBaseSymbolBytes;
+  result["start_called"] = state.start_called; result["post_called"] = state.post_called;
+  result["start_returned_true"] = state.started; result["post_returned_true"] = state.posted;
+  result["credential_file_reads_allowed"] = state.url_probe;
+  result["post_delay_ms"] = state.post_delay_ms;
+  if (state.url_probe) {
+    result["event_id"] = state.event_id;
+    result["timing"]["start_enter_ms"] = Json::UInt64(state.start_enter_ms);
+    result["timing"]["start_return_ms"] = Json::UInt64(state.start_return_ms);
+    result["timing"]["post_ms"] = Json::UInt64(state.post_ms);
+    result["connection_confirmed"] = false;
+    result["audio_downloaded"] = false; result["audio_played"] = false;
+    result["url_payload_exported"] = false;
+  }
+  result["capture_selftest"] = state.capture_selftest;
+  result["capture_selftest_uses_direct_mock_callback"] = !state.url_probe;
+  result["sdk_internal_build_interposition_proven"] = state.url_probe && state.instruction &&
+      state.instruction->urls.load() != 0 && capture_state && capture_state->builds.load() != 0;
+  result["client_destroyed"] = state.client_destroyed;
+  result["client_guards_ok"] = state.client_guards;
+  result["config_guards_ok"] = state.config_span.base ? state.config_span.guards() : true;
+  result["config_research_keepalive"] = true;
+  result["production_deleter"] = false;
+  result["capture_entries_remaining"] = Json::UInt(capture_state ? capture_state->size() : 0);
+  if (state.instruction) {
+    result["instruction_urls"] = state.instruction->urls.load();
+    result["binary_rejected"] = state.instruction->binary_rejected.load();
+    result["instruction_rejected"] = state.instruction->rejected.load();
+    result["association_rejected"] = state.instruction->association_rejected.load();
+    result["url_received_ms"] = Json::UInt64(state.instruction->url_received_ms.load());
+  }
+  if (!output.emit(result)) code = 1;
+  std::fflush(stdout); std::fflush(stderr); _exit(code);
+}
+
+bool wait_delay(unsigned milliseconds) {
+  const std::uint64_t deadline = now_ms() + milliseconds;
+  while (!cancel_requested) {
+    const std::uint64_t current = now_ms();
+    if (current >= deadline) break;
+    const std::uint64_t remaining = deadline - current;
+    if (poll(nullptr, 0, static_cast<int>(std::min<std::uint64_t>(remaining, 25))) < 0 && errno != EINTR)
+      return false;
+  }
+  return !cancel_requested;
+}
+
+bool make_event_id(std::string& id) {
+  const int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  unsigned char nonce[16];
+  std::size_t have = 0;
+  while (have < sizeof(nonce)) {
+    const ssize_t n = read(fd, nonce + have, sizeof(nonce) - have);
+    if (n < 0 && errno == EINTR && !cancel_requested) continue;
+    if (n <= 0 || cancel_requested) { close(fd); return false; }
+    have += static_cast<std::size_t>(n);
+  }
+  close(fd);
+  constexpr char hex[] = "0123456789abcdef";
+  id = "lx06-native-tts-";
+  for (const unsigned char byte : nonce) { id += hex[byte >> 4]; id += hex[byte & 15]; }
+  return true;
+}
+
+std::string probe_event_json(const std::string& id) {
+  Json::Value event(Json::objectValue);
+  event["header"]["id"] = id;
+  event["header"]["namespace"] = "SpeechSynthesizer";
+  event["header"]["name"] = "Synthesize";
+  // A fixed, reviewed sentence. No account data or caller-provided text.
+  event["payload"]["text"] = "这是独立语音合成连接测试。";
+  event["payload"]["tts"]["codec"] = "MP3";
+  event["payload"]["tts"]["audio_type"] = "URL";
+  event["payload"]["tts"]["lang"] = "zh-CN";
+  event["payload"]["need_avatar"] = false;
+  Json::FastWriter writer;
+  return writer.write(event);
+}
+} // namespace
+
+// A real exported symbol, not a mangled-name dlsym guess or a private pointer
+// read. The SDK's original build owns allocation and the shared_ptr deleter.
+extern "C" __attribute__((visibility("default")))
+bool lx06_capture_instruction_build(const std::string&, Opaque&)
+    asm(LX06_INSTRUCTION_BUILD);
+extern "C" bool lx06_capture_instruction_build(const std::string& json, Opaque& output) {
+  try {
+    if (!sdk_instruction_build || !capture_state || json.empty() || json.size() > 16 * 1024 ||
+        json.find('\0') != std::string::npos) return false;
+    if (!sdk_instruction_build(json, output) || !output) return false;
+    if (!capture_state->capture(output, json)) { output.reset(); return false; }
+    return true;
+  } catch (...) { return false; }
+}
+
+int main(int argc, char** argv) {
+  std::signal(SIGPIPE, SIG_IGN);
+  std::signal(SIGTERM, on_termination);
+  std::signal(SIGINT, on_termination);
+  IpcOutput output;
+  WorkerState* state = new WorkerState;
+  if (!output.ready() || !suppress_sdk_output()) _exit(2);
+  try {
+    capture_state = new InstructionCapture;
+    Options options;
+    if (!parse_options(argc, argv, options))
+      finish(output, *state, "invalid_arguments", 2);
+    state->url_probe = options.url_probe;
+    state->post_delay_ms = options.url_probe ? options.post_delay_ms : 0;
+    if (options.url_probe && geteuid() != 0)
+      finish(output, *state, "url_probe_requires_root", 2);
+    if (sizeof(void*) != 4 || sizeof(Json::Value) != 24 || sizeof(std::string) != 24 || sizeof(Opaque) != 8)
+      finish(output, *state, "unsupported_abi", 2);
+    std::string input;
+    Json::Value snapshot;
+    if (!read_input(input) || !strict_json(input, snapshot) || !snapshot_schema(snapshot))
+      finish(output, *state, "invalid_snapshot", 2);
+    output.phase("snapshot_validated");
+    void* sdk = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
+    if (!sdk) finish(output, *state, "sdk_load_failed", 3);
+    const auto ctor = reinterpret_cast<Ctor>(dlsym(sdk, lx06_native_config::kConfigCtor));
+    const auto from_json = reinterpret_cast<FromJson>(dlsym(sdk, kClientFromJson));
+    void* client_vtable = dlsym(sdk, kClientVtable);
+    const auto factory = reinterpret_cast<Factory>(dlsym(sdk, kFactory));
+    sdk_instruction_build = reinterpret_cast<Builder>(dlsym(sdk, LX06_INSTRUCTION_BUILD));
+    const auto instruction_to_json = reinterpret_cast<ToJson>(dlsym(sdk, kInstructionToJson));
+    if (!ctor || !from_json || !client_vtable || !factory || !sdk_instruction_build || !state->slots.resolve(sdk))
+      finish(output, *state, "required_symbol_missing", 3);
+    // dlsym(handle, build) must name the SDK original, never our own wrapper.
+    if (sdk_instruction_build == &lx06_capture_instruction_build)
+      finish(output, *state, "instruction_build_resolution_recursive", 3);
+    Dl_info builder_identity{};
+    if (!dladdr(reinterpret_cast<void*>(sdk_instruction_build), &builder_identity) ||
+        builder_identity.dli_fbase != state->slots.sdk_base)
+      finish(output, *state, "instruction_build_not_from_checked_sdk", 3);
+    lx06_native_config::ConfigSnapshot config_io(sdk);
+    if (!config_io.ready()) finish(output, *state, "config_interface_unavailable", 3);
+    state->config_span = GuardedSpan::allocate(kConfigBytes);
+    ctor(state->config_span.object);
+    state->config = Opaque(state->config_span.object, [](void*) {});
+    if (!config_io.restore(state->config.get(), snapshot["config"]) || !state->config_span.guards())
+      finish(output, *state, "config_restore_failed", 4);
+    state->client_span = GuardedSpan::allocate(kClientBytes);
+    std::memset(state->client_span.object, 0, kClientBytes);
+    void** address_point = reinterpret_cast<void**>(static_cast<unsigned char*>(client_vtable) + 8);
+    if (!address_point[0] || !address_point[1]) finish(output, *state, "client_destructor_missing", 3);
+    std::memcpy(state->client_span.object, &address_point, sizeof(address_point));
+    const D1 d1 = reinterpret_cast<D1>(address_point[0]);
+    state->client = Opaque(state->client_span.object, [state, d1](void* object) {
+      state->client_guards = state->client_span.guards();
+      d1(object);
+      state->client_guards = state->client_span.guards() && state->client_guards;
+      ::operator delete(state->client_span.base);
+      state->client_span.base = nullptr; state->client_span.object = nullptr;
+      state->client_destroyed = true;
+    });
+    if (!from_json(state->client.get(), snapshot["client"]) || !state->client_span.guards())
+      finish(output, *state, "client_restore_failed", 4);
+    std::string auth_name, storage_name, instruction_name;
+    if (!sdk_name(sdk, kAuthName, auth_name) || !sdk_name(sdk, kStorageName, storage_name) ||
+        !sdk_name(sdk, kInstructionName, instruction_name))
+      finish(output, *state, "capability_name_missing", 3);
+    if (options.url_probe)
+      state->auth = std::make_shared<lx06_native_sdk::ReadOnlyMiioAuth>(auth_name,
+          "/data/miio/miio_token", "/data/miio/miio_sessionid", 0);
+    else
+      state->auth = std::make_shared<lx06_native_sdk::ReadOnlyMiioAuth>(auth_name);
+    state->storage = std::make_shared<lx06_native_sdk::MemoryStorage>(storage_name);
+    state->instruction = std::make_shared<InstructionAdapter>(instruction_name, instruction_to_json, output, options.url_probe);
+    output.phase("independent_objects_ready");
+    state->engine = factory(state->config, state->client, 2);
+    state->factory_created = static_cast<bool>(state->engine);
+    output.phase("factory_returned", state->factory_created);
+    if (!state->engine) finish(output, *state, "factory_returned_empty", 5);
+    if (!state->slots.actual(state->engine.get()))
+      finish(output, *state, "engine_actual_vslots_invalid", 5);
+    void** table = *static_cast<void***>(state->engine.get());
+    const auto reg = reinterpret_cast<Register>(table[state->slots.reg]);
+    state->actual_release = reinterpret_cast<Release>(table[state->slots.release]);
+    state->registered_auth = reg(state->engine.get(), state->auth);
+    state->registered_instruction = reg(state->engine.get(), state->instruction);
+    state->registered_storage = reg(state->engine.get(), state->storage);
+    output.phase("capabilities_registered", state->registered_auth &&
+                 state->registered_instruction && state->registered_storage);
+    if (options.url_probe) {
+      if (!state->registered_auth || !state->registered_instruction || !state->registered_storage)
+        finish(output, *state, "capability_registration_failed", 1);
+      const auto event_build = reinterpret_cast<Builder>(dlsym(sdk, kEventBuild));
+      if (!event_build || !make_event_id(state->event_id))
+        finish(output, *state, "event_preparation_failed", 1);
+      state->instruction->arm_request(state->event_id);
+      state->start_enter_ms = now_ms(); state->start_called = true;
+      const auto start = reinterpret_cast<Start>(table[state->slots.start]);
+      state->started = start(state->engine.get());
+      state->start_return_ms = now_ms();
+      output.phase("engine_start_returned", state->started);
+      if (!state->started) finish(output, *state, "engine_start_failed", 1);
+      Json::Value ready(Json::objectValue);
+      ready["type"] = "ready"; ready["mode"] = "url_probe";
+      ready["monotonic_ms"] = Json::UInt64(now_ms());
+      ready["event_id"] = state->event_id; ready["engine_start_returned"] = true;
+      ready["connection_confirmed"] = false;
+      ready["post_delay_ms"] = options.post_delay_ms;
+      if (!output.emit(ready)) finish(output, *state, "ipc_failed", 1);
+      if (!wait_delay(options.post_delay_ms)) finish(output, *state, "cancelled_before_post", 1);
+      const std::string event_json = probe_event_json(state->event_id);
+      if (!event_build(event_json, state->probe_event) || !state->probe_event)
+        finish(output, *state, "event_build_failed", 1);
+      const auto post = reinterpret_cast<Post>(table[state->slots.post]);
+      state->post_called = true; state->post_ms = now_ms();
+      state->posted = post(state->engine.get(), state->probe_event);
+      output.phase("event_post_returned", state->posted);
+      if (!state->posted) finish(output, *state, "event_post_failed", 1);
+      const std::uint64_t deadline = now_ms() + 10000;
+      while (!cancel_requested && state->instruction->urls.load() == 0 && now_ms() < deadline)
+        if (!wait_delay(25)) break;
+      const bool received = state->instruction->urls.load() == 1;
+      cleanup_known_engine(*state);
+      output.phase("engine_release_returned", state->released);
+      const bool lifecycle = state->released && state->engine_reclaimed && state->client_destroyed &&
+          state->client_guards && state->config_span.guards();
+      finish(output, *state, cancel_requested ? "url_probe_cancelled" :
+          received && lifecycle ? "url_probe_passed" : received ? "url_probe_cleanup_failed" : "url_probe_timed_out",
+          received && lifecycle && !cancel_requested ? 0 : 1);
+    }
+    // No Engine start/post. This fixed, synthetic Instruction is built and
+    // handed directly to our own callback to test the bounded capture chain.
+    const std::string mock = "{\"header\":{\"id\":\"offline-instruction\",\"dialog_id\":\"offline-tts\","
+        "\"namespace\":\"SpeechSynthesizer\",\"name\":\"Speak\"},"
+        "\"payload\":{\"text\":\"offline smoke\",\"url\":\"https://invalid.example/offline.mp3\"}}";
+    Opaque instruction;
+    output.phase("instruction_build_enter");
+    const bool built_instruction = lx06_capture_instruction_build(mock, instruction);
+    output.phase("instruction_build_returned", built_instruction && static_cast<bool>(instruction));
+    bool callback_ok = false;
+    if (built_instruction && instruction) {
+      output.phase("instruction_mock_callback_enter");
+      callback_ok = state->instruction->process(instruction);
+      output.phase("instruction_mock_callback_returned", callback_ok);
+    }
+    state->capture_selftest = built_instruction && instruction && callback_ok &&
+        capture_state->size() == 0 && state->instruction->urls.load() == 1;
+    instruction.reset();
+    output.phase("instruction_capture_selftest", state->capture_selftest);
+    // Real release joins SDK-owned threads before any local facade/Client is
+    // destroyed. Never call this from an Instruction/Auth/Storage callback.
+    cleanup_known_engine(*state);
+    output.phase("engine_release_returned");
+    const bool ok = state->registered_auth && state->registered_instruction && state->registered_storage &&
+        state->capture_selftest && state->released && state->engine_reclaimed &&
+        state->client_destroyed && state->client_guards && state->config_span.guards();
+    finish(output, *state, ok ? "offline_factory_smoke_passed" : "offline_factory_smoke_failed", ok ? 0 : 1);
+  } catch (...) {
+    // Do not expose exception text or guess a teardown slot. If actual release
+    // was already validated, try it once; otherwise exit the isolated process.
+    try { cleanup_known_engine(*state); } catch (...) {}
+    finish(output, *state, "exception", 1);
+  }
+}

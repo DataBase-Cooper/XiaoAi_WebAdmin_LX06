@@ -1,0 +1,7 @@
+--- a/declaration-reader.c
++++ b/declaration-reader.c
+@@ -155,3 +155,4 @@
+ }
+ 
+ #include "expression-window.inc"
++#include "expression-guard.inc"

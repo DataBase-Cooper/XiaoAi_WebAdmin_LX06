@@ -1,0 +1,364 @@
+--- a/template-matcher.h
++++ b/template-matcher.h
+@@ -28,7 +28,7 @@
+ 
+ struct lx06_match_var {
+     char name[17];
+-    char value[256];
++    char value[257];
+ };
+ 
+ struct lx06_match_result {
+--- a/template-matcher.c
++++ b/template-matcher.c
+@@ -2,38 +2,56 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
+-int lx06_phrase_normalize(const char *in, char *out, size_t cap) {
+-    size_t n = 0;
+-    if (!in || !out || cap < 2) return 0;
+-    while (*in) {
+-        unsigned char c = (unsigned char)*in;
+-        if (c < 128 && (c == ' ' || c == '\t' || c == '\r' || c == '\n' || strchr(".,!?;:", c))) {
+-            in++;
+-            continue;
+-        }
+-        {
+-            const char *p[] = {"，", "。", "！", "？", "；", "：", "、", "　"};
+-            unsigned i;
+-            int skip = 0;
+-            for (i = 0; i < sizeof(p) / sizeof(*p); i++) {
+-                size_t k = strlen(p[i]);
+-                if (!strncmp(in, p[i], k)) { in += k; skip = 1; break; }
+-            }
+-            if (skip) continue;
+-        }
+-        if (c < 32 || n + 1 >= cap) return 0;
+-        out[n++] = *in++;
+-    }
+-    out[n] = 0;
+-    return n > 0;
+-}
+-
+ static int utf8_len(const unsigned char *s) {
+-    if ((*s & 0x80) == 0) return 1;
+-    if ((*s & 0xe0) == 0xc0 && (s[1] & 0xc0) == 0x80) return 2;
+-    if ((*s & 0xf0) == 0xe0 && (s[1] & 0xc0) == 0x80 && (s[2] & 0xc0) == 0x80) return 3;
+-    if ((*s & 0xf8) == 0xf0 && (s[1] & 0xc0) == 0x80 && (s[2] & 0xc0) == 0x80 && (s[3] & 0xc0) == 0x80) return 4;
+-    return 0;
++    unsigned c=s[0]; int n;
++    if(c<128)return c?1:0;
++    if(c>=0xc2 && c<=0xdf)n=2;
++    else if(c>=0xe0 && c<=0xef)n=3;
++    else if(c>=0xf0 && c<=0xf4)n=4;
++    else return 0;
++    for(int i=1;i<n;i++)if(!s[i] || (s[i]&0xc0)!=0x80)return 0;
++    if((c==0xe0 && s[1]<0xa0)||(c==0xed && s[1]>=0xa0)||
++       (c==0xf0 && s[1]<0x90)||(c==0xf4 && s[1]>=0x90))return 0;
++    return n;
++}
++
++struct raw_map { const char *text; int start[513], end[513]; };
++static int mapped_normalize(const char *text,char *norm,struct raw_map *map) {
++    int at=0,n=0,chars=0;
++    map->text=text;
++    while(text[at]) {
++        int k=utf8_len((const unsigned char *)text+at);
++        if(!k || ++chars>128)return 0;
++        unsigned cp=(unsigned char)text[at];
++        if(k>1) {
++            cp &= (1u << (7-k))-1;
++            for(int j=1;j<k;j++)cp=(cp<<6)|((unsigned char)text[at+j]&63);
++        }
++        int space=(cp>=9 && cp<=13) || cp==32 || cp==0x85 || cp==0xa0 ||
++            cp==0x1680 || (cp>=0x2000 && cp<=0x200a) || cp==0x2028 || cp==0x2029 ||
++            cp==0x202f || cp==0x205f || cp==0x3000;
++        if(!space) {
++            if((unsigned char)text[at]<32 || n+k>512)return 0;
++            for(int j=0;j<k;j++) { norm[n]=text[at+j];map->start[n]=at;map->end[n]=at+k;n++; }
++        }
++        at+=k;
++    }
++    norm[n]=0;
++    /* Only sentence-final punctuation is ignored; internal punctuation stays. */
++    while(n) {
++        int begin=n-1;while(begin>0 && ((unsigned char)norm[begin]&0xc0)==0x80)begin--;
++        int mark=(n-begin==1 && strchr(".!?,",norm[begin])) ||
++            (n-begin==3 && (!memcmp(norm+begin,"。",3)||!memcmp(norm+begin,"！",3)||!memcmp(norm+begin,"？",3)||!memcmp(norm+begin,"，",3)));
++        if(!mark)break;
++        norm[n=begin]=0;
++    }
++    return n>0;
++}
++int lx06_phrase_normalize(const char *in,char *out,size_t cap) {
++    char norm[513];struct raw_map map;
++    if(!out || !cap)return 0;
++    if(!in || !mapped_normalize(in,norm,&map) || strlen(norm)>=cap) {out[0]=0;return 0;}
++    strcpy(out,norm);return 1;
+ }
+ 
+ static int char_count(const char *s, int bytes) {
+@@ -55,7 +73,7 @@
+ 
+ struct lx06_seg {
+     int var;
+-    char lit[160];
++    char lit[513];
+     int lit_bytes;
+     char name[17];
+     int vmin, vmax;
+@@ -63,7 +81,7 @@
+ 
+ struct lx06_pat {
+     int ok, segs, vars, fixed;
+-    char skeleton[160];
++    char skeleton[513];
+     struct lx06_seg seg[8];
+ };
+ 
+@@ -75,48 +93,12 @@
+ 
+ static int parse_pat(const char *phrase, struct lx06_pat *pat) {
+     const char *p = phrase;
+-    char norm[160];
++    char norm[513];
+     size_t n = 0;
+     memset(pat, 0, sizeof(*pat));
+     if (!phrase || !*phrase || strlen(phrase) >= sizeof(norm)) return 0;
+-    /* Strip spaces and punctuation in the literal parts only. */
+-    while (*p) {
+-        if (*p == '{') {
+-            const char *e = strchr(p + 1, '}');
+-            size_t name_n;
+-            char name[17];
+-            if (!e || e == p + 1) return 0;
+-            name_n = (size_t)(e - (p + 1));
+-            if (name_n < 1 || name_n > 16) return 0;
+-            memcpy(name, p + 1, name_n);
+-            name[name_n] = 0;
+-            for (size_t i = 0; i < name_n; i++)
+-                if (!((name[i] >= 'a' && name[i] <= 'z') || name[i] == '_')) return 0;
+-            if (n + name_n + 2 >= sizeof(norm)) return 0;
+-            norm[n++] = '{';
+-            memcpy(norm + n, name, name_n);
+-            n += name_n;
+-            norm[n++] = '}';
+-            p = e + 1;
+-            continue;
+-        }
+-        {
+-            unsigned char c = (unsigned char)*p;
+-            if (c < 128 && (c == ' ' || c == '\t' || c == '\r' || c == '\n' || strchr(".,!?;:", c))) { p++; continue; }
+-            {
+-                const char *marks[] = {"，", "。", "！", "？", "；", "：", "、", "　"};
+-                unsigned i; int skip = 0;
+-                for (i = 0; i < sizeof(marks) / sizeof(*marks); i++) {
+-                    size_t k = strlen(marks[i]);
+-                    if (!strncmp(p, marks[i], k)) { p += k; skip = 1; break; }
+-                }
+-                if (skip) continue;
+-            }
+-            if (c < 32 || n + 1 >= sizeof(norm)) return 0;
+-            norm[n++] = *p++;
+-        }
+-    }
+-    norm[n] = 0;
++    if(!lx06_phrase_normalize(phrase,norm,sizeof(norm)))return 0;
++    n=strlen(norm);
+     if (!n) return 0;
+     p = norm;
+     while (*p) {
+@@ -125,7 +107,11 @@
+         seg = &pat->seg[pat->segs++];
+         if (*p == '{') {
+             const char *e = strchr(p, '}');
++            if(!e || e==p+1)return 0;
+             size_t name_n = (size_t)(e - (p + 1));
++            if(name_n>16)return 0;
++            for(size_t j=0;j<name_n;j++)
++                if(!((p[1+j]>='a' && p[1+j]<='z') || p[1+j]=='_'))return 0;
+             seg->var = 1;
+             memcpy(seg->name, p + 1, name_n);
+             seg->name[name_n] = 0;
+@@ -157,22 +143,27 @@
+     return 1;
+ }
+ 
++static int capture_raw(struct lx06_match_var *var,const struct raw_map *map,int at,int end,const struct lx06_seg *seg) {
++    if(end<=at)return 0;
++    int start=map->start[at],bytes=map->end[end-1]-start;
++    int chars=char_count(map->text+start,bytes);
++    if(chars<seg->vmin || chars>seg->vmax || bytes>256)return 0;
++    memset(var,0,sizeof(*var));strcpy(var->name,seg->name);
++    memcpy(var->value,map->text+start,(size_t)bytes);return 1;
++}
+ static int match_from(const char *text, int at, int bytes, const struct lx06_pat *pat, int si,
+-                      struct lx06_match_var *vars, int *var_count) {
++                      struct lx06_match_var *vars, int *var_count, const struct raw_map *map) {
+     const struct lx06_seg *seg;
+     if (si == pat->segs) return at == bytes;
+     seg = &pat->seg[si];
+     if (!seg->var) {
+         if (at + seg->lit_bytes > bytes || memcmp(text + at, seg->lit, (size_t)seg->lit_bytes)) return 0;
+-        return match_from(text, at + seg->lit_bytes, bytes, pat, si + 1, vars, var_count);
++        return match_from(text, at + seg->lit_bytes, bytes, pat, si + 1, vars, var_count, map);
+     }
+     if (si + 1 == pat->segs) {
+         int chars = char_count(text + at, bytes - at);
+         if (chars < seg->vmin || chars > seg->vmax) return 0;
+-        if (bytes - at >= (int)sizeof(vars[0].value)) return 0;
+-        memset(&vars[*var_count], 0, sizeof(vars[0]));
+-        memcpy(vars[*var_count].name, seg->name, strlen(seg->name));
+-        memcpy(vars[*var_count].value, text + at, (size_t)(bytes - at));
++        if (!capture_raw(&vars[*var_count],map,at,bytes,seg)) return 0;
+         (*var_count)++;
+         return 1;
+     }
+@@ -188,12 +179,9 @@
+             if (taken < seg->vmin) continue;
+             saved_n = *var_count;
+             memcpy(saved, vars, sizeof(saved));
+-            if (i - at >= (int)sizeof(vars[0].value)) return 0;
+-            memset(&vars[*var_count], 0, sizeof(vars[0]));
+-            memcpy(vars[*var_count].name, seg->name, strlen(seg->name));
+-            memcpy(vars[*var_count].value, text + at, (size_t)(i - at));
++            if (!capture_raw(&vars[*var_count],map,at,i,seg)) continue;
+             (*var_count)++;
+-            if (match_from(text, i, bytes, pat, si + 1, vars, var_count)) return 1;
++            if (match_from(text, i, bytes, pat, si + 1, vars, var_count, map)) return 1;
+             *var_count = saved_n;
+             memcpy(vars, saved, sizeof(saved));
+         }
+@@ -203,7 +191,8 @@
+ 
+ int lx06_template_match(const char *text, const struct lx06_match_candidate *cands,
+                         int count, struct lx06_match_result *out) {
+-    char norm[128];
++    char norm[513];
++    struct raw_map map;
+     int i, best_fixed = -1, best_index = -1, best_line = 0, scripts = 0;
+     const char *best_script = "";
+     struct lx06_match_var best_vars[4];
+@@ -212,12 +201,13 @@
+     memset(out, 0, sizeof(*out));
+     out->index = -1;
+     if (!text || count < 0 || (count > 0 && !cands)) return -1;
+-    if (count > 128) count = 128;
+-    if (!lx06_phrase_normalize(text, norm, sizeof(norm))) return 0;
++    if (count > 128) return -1;
++    if (!mapped_normalize(text, norm, &map)) return 0;
+     for (i = 0; i < count; i++) {
+-        char phrase[128];
++        char phrase[513];
++        struct raw_map pm;
+         if (!cands[i].phrase || strchr(cands[i].phrase, '{')) continue;
+-        if (!lx06_phrase_normalize(cands[i].phrase, phrase, sizeof(phrase))) continue;
++        if (!mapped_normalize(cands[i].phrase, phrase, &pm)) continue;
+         if (strcmp(phrase, norm)) continue;
+         if (best_index < 0 || !script_same(cands[i].script, best_script)) {
+             if (best_index >= 0 && !script_same(cands[i].script, best_script)) scripts++;
+@@ -252,7 +242,7 @@
+         int var_count = 0;
+         if (!cands[i].phrase || !strchr(cands[i].phrase, '{')) continue;
+         if (!parse_pat(cands[i].phrase, &pat)) continue;
+-        if (!match_from(norm, 0, (int)strlen(norm), &pat, 0, vars, &var_count)) {
++        if (!match_from(norm, 0, (int)strlen(norm), &pat, 0, vars, &var_count, &map)) {
+             if (pat.vars && !strcmp(norm, pat.skeleton)) incomplete = 1;
+             continue;
+         }
+--- a/listen-window.h
++++ b/listen-window.h
+@@ -44,8 +44,9 @@
+     int status;
+     struct lx06_match_result match;
+     char prompt[96];
+-    char text[128]; /* normalized heard sentence; only set on HIT; never logged here */
++    char text[513]; /* original heard sentence; only set on HIT; never logged here */
+     int readers_after_close;
++    int prompt_pending; /* detached until actual TTS drain acknowledgement */
+ };
+ 
+ struct lx06_listen_window;
+@@ -54,6 +55,8 @@
+ int lx06_listen_feed(struct lx06_listen_window *w, const void *pcm, size_t bytes, uint64_t now);
+ /* 1 = outcome is final. 0 = still inside the window. */
+ int lx06_listen_poll(struct lx06_listen_window *w, uint64_t now, struct lx06_listen_outcome *out);
++/* Resume exactly once after audible reask drains; failure never reopens. */
++int lx06_listen_prompt_done(struct lx06_listen_window *, int played, uint64_t now);
+ void lx06_listen_cancel(struct lx06_listen_window *w, uint64_t now);
+ void lx06_listen_close(struct lx06_listen_window *w);
+ int lx06_listen_busy(const struct lx06_listen_window *w);
+--- a/listen-window.c
++++ b/listen-window.c
+@@ -22,6 +22,7 @@
+         w->asr_open = 0;
+     }
+     w->finished = 1;
++    w->outcome.prompt_pending=0;
+     w->outcome.status = status;
+     if (prompt) snprintf(w->outcome.prompt, sizeof(w->outcome.prompt), "%s", prompt);
+     else w->outcome.prompt[0] = 0;
+@@ -55,7 +56,7 @@
+     }
+     w->outcome.match = mr;
+     if (mr.kind == LX06_MATCH_EXACT || mr.kind == LX06_MATCH_TEMPLATE) {
+-        lx06_phrase_normalize(text, w->outcome.text, sizeof(w->outcome.text));
++        snprintf(w->outcome.text, sizeof(w->outcome.text), "%s", text);
+         finish(w, LX06_LISTEN_HIT, "");
+         return;
+     }
+@@ -66,10 +67,13 @@
+     if (mr.kind == LX06_MATCH_INCOMPLETE && w->reasks == 0) {
+         w->reasks = 1;
+         snprintf(w->outcome.prompt, sizeof(w->outcome.prompt), "%s", LX06_PROMPT_REASK);
+-        /* Stay attached. The ASR contract returns the next utterance once. */
++        if(w->asr_open) { w->cfg.asr.close(w->cfg.asr.ctx);w->asr_open=0; }
++        w->outcome.prompt_pending=1;
++        w->outcome.readers_after_close=w->cfg.asr.readers?w->cfg.asr.readers(w->cfg.asr.ctx):0;
++        /* Real TTS must drain before a fresh second-utterance WINDOW opens. */
+         return;
+     }
+-    if (mr.kind == LX06_MATCH_INCOMPLETE)
++    if (w->reasks)
+         finish(w, LX06_LISTEN_MISS, LX06_PROMPT_REASK_END);
+     else
+         finish(w, LX06_LISTEN_MISS, LX06_PROMPT_MISS);
+@@ -96,18 +100,18 @@
+ }
+ 
+ int lx06_listen_poll(struct lx06_listen_window *w, uint64_t now, struct lx06_listen_outcome *out) {
+-    char text[128];
++    char text[513];
+     int rc;
+     if (!w) return -1;
+     if (!w->finished && w->asr_open) {
+         observe_speech(w);
+         if ((!w->speech_seen && now >= w->started + w->start_ms) ||
+             (w->speech_seen && now >= w->speech_started + w->max_ms)) {
+-            finish(w, LX06_LISTEN_TIMEOUT, LX06_PROMPT_TIMEOUT);
++            finish(w, LX06_LISTEN_TIMEOUT, w->reasks ? LX06_PROMPT_REASK_END : LX06_PROMPT_TIMEOUT);
+         } else {
+             text[0] = 0;
+             rc = w->cfg.asr.poll(w->cfg.asr.ctx, text, sizeof(text), now);
+-            if (rc < 0) finish(w, LX06_LISTEN_ASR_FAIL, LX06_PROMPT_ASR);
++            if (rc < 0) finish(w, LX06_LISTEN_ASR_FAIL, w->reasks ? LX06_PROMPT_REASK_END : LX06_PROMPT_ASR);
+             else if (rc == 1 && text[0]) {
+                 /* Legacy ASR adapters without PCM observation can still final
+                  * and reask; production uses the actual PCM start timestamp. */
+@@ -119,6 +123,15 @@
+     }
+     if (out) *out = w->outcome;
+     return w->finished ? 1 : 0;
++}
++
++int lx06_listen_prompt_done(struct lx06_listen_window *w,int played,uint64_t now) {
++    if(!w || w->finished || !w->outcome.prompt_pending)return -1;
++    w->outcome.prompt_pending=0;w->outcome.prompt[0]=0;
++    if(!played) {finish(w,LX06_LISTEN_ASR_FAIL,"");return -1;}
++    w->started=now;w->speech_seen=0;w->speech_started=0;
++    if(w->cfg.asr.open(w->cfg.asr.ctx)) {finish(w,LX06_LISTEN_ASR_FAIL,LX06_PROMPT_ASR);return -1;}
++    w->asr_open=1;return 0;
+ }
+
+ void lx06_listen_cancel(struct lx06_listen_window *w, uint64_t now) {

@@ -1,0 +1,169 @@
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -195,7 +195,7 @@
+     memcpy(c->arena+c->used,value,n); c->used+=n;
+     return CFG_OK;
+ }
+-static int validate_rows(struct cfg *c,cfg_list_approve approve,void *ctx) {
++static int validate_rows(struct cfg *c,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
+     const char *apps=cfg_value(c,"LX06-PHONE-APPS");
+     const char *legacy=cfg_value(c,"LX06-PHONE-APP"); c->app_count=0;
+     /* Old single-App declarations feed the same effective object. An explicit
+@@ -243,10 +243,10 @@
+         }
+         if(count>CFG_CANDIDATES) return CFG_CAPACITY;
+     }
+-    return cfg_expr_channels(c);
++    return cfg_expr_channels_startup(c,startup,ctx);
+ }
+ static int cfg_parse_common(const char *header,size_t length,int script,
+-        struct cfg *out,size_t *extent,cfg_list_approve approve,void *ctx) {
++        struct cfg *out,size_t *extent,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
+     if(!header||!out) return CFG_INVALID;
+     if(!script && length>CFG_DECL_BYTES) return CFG_CAPACITY;
+     if(!script && !cfg_utf8_valid(header,length)) return CFG_INVALID;
+@@ -292,11 +292,11 @@
+         }
+         pos=end+(end<length);
+     }
+-    if(!rc) rc=validate_rows(tmp,approve,ctx);
++    if(!rc) rc=validate_rows(tmp,approve,ctx,startup);
+     if(!rc) { *out=*tmp; if(extent) *extent=pos; }
+     free(tmp); return rc;
+ }
+-static int cfg_effective_impl(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out,cfg_list_approve approve,void *ctx) {
++static int cfg_effective_impl(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
+     if(!defaults||!out||(count&&!overrides)||count>CFG_ENTRIES) return CFG_INVALID;
+     struct cfg *tmp=calloc(1,sizeof(*tmp)); if(!tmp) return CFG_CAPACITY;
+     int rc=CFG_OK;
+@@ -325,28 +325,28 @@
+             }
+         }
+     }
+-    if(!rc) rc=validate_rows(tmp,approve,ctx);
++    if(!rc) rc=validate_rows(tmp,approve,ctx,startup);
+     if(!rc) *out=*tmp;
+     free(tmp); return rc;
+ }
+ int cfg_parse(const char *header,size_t length,struct cfg *out) {
+-    return cfg_parse_common(header,length,0,out,NULL,NULL,NULL);
++    return cfg_parse_common(header,length,0,out,NULL,NULL,NULL,NULL);
+ }
+ int cfg_parse_rows(const char *header,size_t length,struct cfg *out,cfg_list_approve approve,void *ctx) {
+-    return approve?cfg_parse_common(header,length,0,out,NULL,approve,ctx):CFG_INVALID;
++    return approve?cfg_parse_common(header,length,0,out,NULL,approve,ctx,NULL):CFG_INVALID;
+ }
+ int cfg_parse_script(const char *script,size_t length,struct cfg *out,size_t *extent) {
+-    return extent?cfg_parse_common(script,length,1,out,extent,NULL,NULL):CFG_INVALID;
++    return extent?cfg_parse_common(script,length,1,out,extent,NULL,NULL,NULL):CFG_INVALID;
+ }
+ int cfg_parse_script_rows(const char *script,size_t length,struct cfg *out,size_t *extent,
+         cfg_list_approve approve,void *ctx) {
+-    return extent&&approve?cfg_parse_common(script,length,1,out,extent,approve,ctx):CFG_INVALID;
++    return extent&&approve?cfg_parse_common(script,length,1,out,extent,approve,ctx,NULL):CFG_INVALID;
+ }
+ int cfg_effective(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out) {
+-    return cfg_effective_impl(defaults,overrides,count,out,NULL,NULL);
++    return cfg_effective_impl(defaults,overrides,count,out,NULL,NULL,NULL);
+ }
+ int cfg_effective_rows(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out,cfg_list_approve approve,void *ctx) {
+-    return approve?cfg_effective_impl(defaults,overrides,count,out,approve,ctx):CFG_INVALID;
++    return approve?cfg_effective_impl(defaults,overrides,count,out,approve,ctx,NULL):CFG_INVALID;
+ }
+ const char *cfg_ctl_row(const struct cfg *c,const char *app,size_t index) {
+     char key[81]; if(!c||!app_key(key,app,"CTL")) return NULL;
+@@ -392,3 +392,12 @@
+     while(ascii_space(*s)) s++;
+     return *s?CFG_OK:CFG_INVALID;
+ }
++
++int cfg_parse_script_startup(const char *script,size_t length,struct cfg *out,size_t *extent,
++        cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    return extent&&startup?cfg_parse_common(script,length,1,out,extent,approve,ctx,startup):CFG_INVALID;
++}
++int cfg_effective_startup(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,
++        struct cfg *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    return startup?cfg_effective_impl(defaults,overrides,count,out,approve,ctx,startup):CFG_INVALID;
++}
+--- a/declaration-reader.c
++++ b/declaration-reader.c
+@@ -91,15 +91,15 @@
+     }
+     free(spans); return rc;
+ }
+-int decl_compile_entry_channels(const struct cfg *c, struct decl_table *out) {
+-    if(!c || !out) return CFG_INVALID;
++static int decl_compile_entry_channels_impl(const struct cfg *c,struct decl_table *out,cfg_startup_approve startup,void *ctx) {
++    if(!c || !out || (startup&&cfg_validate_startup_channels(c,startup,ctx))) return CFG_INVALID;
+     struct decl_table *t=calloc(1,sizeof(*t)); if(!t) return CFG_CAPACITY;
+     t->source=c;
+     const char *keys[]={"小爱通道唤醒词","LX06-LOCAL-CHANNEL"};
+     int rc=CFG_OK;
+     for(int s=0;s<2;s++) {
+         const char *v=cfg_value(c,keys[s]);
+-        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,0);
++        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,startup!=NULL);
+         if(rc) break;
+     }
+     if(!rc) *out=*t;
+@@ -170,3 +170,10 @@
+ 
+ #include "expression-window.inc"
+ #include "expression-guard.inc"
++
++int decl_compile_entry_channels(const struct cfg *c,struct decl_table *out) {
++    return decl_compile_entry_channels_impl(c,out,NULL,NULL);
++}
++int decl_compile_entry_channels_startup(const struct cfg *c,struct decl_table *out,cfg_startup_approve startup,void *ctx) {
++    return startup?decl_compile_entry_channels_impl(c,out,startup,ctx):CFG_INVALID;
++}
+--- a/template-matcher.c
++++ b/template-matcher.c
+@@ -218,9 +218,9 @@
+ #include "template-expression.inc"
+ #include "template-runtime.inc"
+ 
+-static int expr_match_inner(const char *text, const struct lx06_match_candidate *cands,
++static int expr_match_inner_limits(const char *text, const struct lx06_match_candidate *cands,
+                         int count, struct lx06_match_result *out, int *branch, unsigned *remaining,
+-                        const unsigned char *exact) {
++                        const unsigned char *exact,const struct expr_list_bounds *limits) {
+     char norm[513];
+     struct raw_map map;
+     int i, best_fixed = -1, best_index = -1, best_line = 0, scripts = 0;
+@@ -269,7 +269,7 @@
+     for (i = 0; i < count; i++) {
+         struct expr_runtime_hit pat={0};
+         if (exact[i]) continue;
+-        int rc=expr_runtime_match(cands[i].phrase,norm,&map,remaining,&pat);
++        int rc=expr_runtime_match_limits(cands[i].phrase,norm,&map,remaining,&pat,limits?&limits[i]:NULL);
+         if(rc) return rc;
+         if (pat.fixed<0) {
+             if(pat.incomplete) incomplete=1;
+@@ -336,7 +336,7 @@
+     int rc=expr_runtime_validate(cands,count,exact);
+     if(rc) return rc;
+     struct lx06_match_result next; int selected=-1;
+-    rc=expr_match_inner(copy,cands,count,&next,&selected,&budget,exact);
++    rc=expr_match_inner_limits(copy,cands,count,&next,&selected,&budget,exact,NULL);
+     memset(copy,0,sizeof(copy));
+     if(!rc) { *out=next; *branch=selected; }
+     return rc;
+@@ -346,3 +346,17 @@
+     int branch;
+     return lx06_expr_template_match(text,cands,count,out,&branch,EXPR_MATCH_STEPS);
+ }
++
++int lx06_expr_template_match_lists(const char *text,const struct lx06_match_candidate *cands,int count,
++        struct lx06_match_result *out,int *branch,unsigned budget,expr_list_approve approve,void *ctx) {
++    if(!approve||!text||!out||!branch||count<0||count>1024||(count&&!cands)||
++       !budget||budget>EXPR_MATCH_STEPS)return EXPR_INVALID;
++    size_t n=expr_runtime_strlen(text,513);if(n>512)return EXPR_CAPACITY;
++    char copy[513];memcpy(copy,text,n);copy[n]=0;if(!expr_valid_utf8(copy,n))return EXPR_INVALID;
++    unsigned char exact[1024];struct expr_list_bounds *limits=calloc(count?count:1,sizeof(*limits));
++    if(!limits)return EXPR_CAPACITY;
++    int rc=expr_runtime_validate_lists(cands,count,exact,approve,ctx,limits);
++    struct lx06_match_result next;int selected=-1;
++    if(!rc)rc=expr_match_inner_limits(copy,cands,count,&next,&selected,&budget,exact,limits);
++    memset(copy,0,sizeof(copy));free(limits);if(!rc){*out=next;*branch=selected;}return rc;
++}

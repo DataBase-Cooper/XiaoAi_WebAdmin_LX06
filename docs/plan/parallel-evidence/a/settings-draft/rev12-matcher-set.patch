@@ -1,0 +1,65 @@
+--- a/template-matcher.c
++++ b/template-matcher.c
+@@ -25,7 +25,7 @@
+     map->text=text;
+     while(text[at]) {
+         int k=utf8_len((const unsigned char *)text+at);
+-        if(!k || ++chars>128)return 0;
++        if(!k || ++chars>512)return 0;
+         unsigned cp=(unsigned char)text[at];
+         if(k>1) {
+             cp &= (1u << (7-k))-1;
+@@ -218,15 +218,17 @@
+ #include "template-expression.inc"
+ #include "template-runtime.inc"
+ 
++#include "matcher-set.inc"
++
+ static int expr_match_inner(const char *text, const struct lx06_match_candidate *cands,
+                         int count, struct lx06_match_result *out, int *branch, unsigned *remaining,
+-                        const unsigned char *exact) {
++                        const unsigned char *exact, struct expr_set_walk *walk) {
+     char norm[513];
+     struct raw_map map;
+     int i, best_fixed = -1, best_index = -1, best_line = 0, scripts = 0;
+     const char *best_script = "";
+     struct lx06_match_var best_vars[4];
+-    int best_var_count = 0, incomplete = 0, best_branch = -1;
++    int best_var_count = 0, best_branch = -1;
+     if (!out) return -1;
+     memset(out, 0, sizeof(*out));
+     out->index = -1;
+@@ -269,10 +271,10 @@
+     for (i = 0; i < count; i++) {
+         struct expr_runtime_hit pat={0};
+         if (exact[i]) continue;
+-        int rc=expr_runtime_match(cands[i].phrase,norm,&map,remaining,&pat);
++        int rc=walk?expr_set_pattern(walk,(unsigned)i,norm,&map,remaining,&pat):
++            expr_runtime_match(cands[i].phrase,norm,&map,remaining,&pat);
+         if(rc) return rc;
+         if (pat.fixed<0) {
+-            if(pat.incomplete) incomplete=1;
+             continue;
+         }
+         int var_count=pat.var_count;
+@@ -313,11 +315,6 @@
+         *branch=best_branch;
+         return 0;
+     }
+-    if (incomplete) {
+-        out->kind = LX06_MATCH_INCOMPLETE;
+-        snprintf(out->prompt, sizeof(out->prompt), "%s", LX06_PROMPT_REASK);
+-        return 0;
+-    }
+     out->kind = LX06_MATCH_NONE;
+     return 0;
+ }
+@@ -336,7 +333,7 @@
+     int rc=expr_runtime_validate(cands,count,exact);
+     if(rc) return rc;
+     struct lx06_match_result next; int selected=-1;
+-    rc=expr_match_inner(copy,cands,count,&next,&selected,&budget,exact);
++    rc=expr_match_inner(copy,cands,count,&next,&selected,&budget,exact,NULL);
+     memset(copy,0,sizeof(copy));
+     if(!rc) { *out=next; *branch=selected; }
+     return rc;

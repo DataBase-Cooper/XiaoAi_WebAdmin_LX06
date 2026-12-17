@@ -1,0 +1,120 @@
+--- a/listen-window.c
++++ b/listen-window.c
+@@ -1,4 +1,8 @@
+ #include "listen-window.h"
++#include "template-runtime.h"
++#ifndef LX06_REV12_WINDOW_FIXTURE
++#error "expression WINDOW is fixture-only"
++#endif
+ #include "channel-route.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -39,6 +43,7 @@
+     w->max_ms = (unsigned)lx06_window_ms_clamp(cfg->max_ms ? cfg->max_ms : cfg->window_ms);
+     w->started = now;
+     w->outcome.match.index = -1;
++    w->outcome.branch = -1;
+     if (cfg->asr.open(cfg->asr.ctx) != 0) {
+         finish(w, LX06_LISTEN_ASR_FAIL, LX06_PROMPT_ASR);
+         return w;
+@@ -50,11 +55,14 @@
+ 
+ static void consider(struct lx06_listen_window *w, const char *text) {
+     struct lx06_match_result mr;
+-    if (lx06_template_match(text, w->cfg.cands, w->cfg.cand_count, &mr) != 0) {
++    int branch=-1;
++    if (lx06_expr_template_match(text, w->cfg.cands, w->cfg.cand_count,
++                                  &mr, &branch, EXPR_MATCH_STEPS) != 0) {
+         finish(w, LX06_LISTEN_ASR_FAIL, LX06_PROMPT_ASR);
+         return;
+     }
+     w->outcome.match = mr;
++    w->outcome.branch = branch;
+     if (mr.kind == LX06_MATCH_EXACT || mr.kind == LX06_MATCH_TEMPLATE) {
+         snprintf(w->outcome.text, sizeof(w->outcome.text), "%s", text);
+         finish(w, LX06_LISTEN_HIT, "");
+--- a/listen-window.h
++++ b/listen-window.h
+@@ -47,6 +47,7 @@
+     char text[513]; /* original heard sentence; only set on HIT; never logged here */
+     int readers_after_close;
+     int prompt_pending; /* detached until actual TTS drain acknowledgement */
++    int branch; /* private rev12 fixture: selected zero-based B; -1 otherwise */
+ };
+ 
+ struct lx06_listen_window;
+--- a/declaration-expression.inc
++++ b/declaration-expression.inc
+@@ -16,37 +16,39 @@
+     if(!rc) { *out=result; *branch=selected; }
+     free(candidates); return rc;
+ }
++/* TU-private mapper. Only actual synchronous matcher/WINDOW results reach it. */
++static int decl_expr_map_control(const char *raw, struct decl_expr_control *next) {
++    struct cfg_row row;
++    if(!raw) return CFG_INVALID;
++    int rc=cfg_parse_row(raw,&row); if(rc) return rc;
++    /* Same original RHS parser; never parse captured speech as a row. */
++    if(row.ref_count!=(size_t)next->match.var_count) { rc=CFG_INVALID; return rc; }
++    for(size_t i=0;i<row.arg_count;i++) {
++        const struct cfg_arg *arg=&row.args[i];
++        const char *value=raw+arg->offset; size_t n=arg->length;
++        if(*arg->ref) {
++            int v=0;
++            while(v<next->match.var_count && strcmp(arg->ref,next->match.vars[v].name)) v++;
++            if(v==next->match.var_count) { rc=CFG_INVALID; return rc; }
++            value=next->match.vars[v].value; n=strlen(value);
++        }
++        if(n>=sizeof(next->params[i].value)) { rc=CFG_CAPACITY; return rc; }
++        strcpy(next->params[i].key,arg->key);
++        memcpy(next->params[i].value,value,n); /* calloc supplies terminator */
++    }
++    strcpy(next->op,row.op); next->count=row.arg_count;
++    return CFG_OK;
++}
+ int decl_expr_prepare_control(const struct decl_table *t, const char *script, const char *text,
+                                struct decl_expr_control *out) {
+     if(!t || !t->source || !out) return CFG_INVALID;
+     struct decl_expr_control *next=calloc(1,sizeof(*next));
+     if(!next) return CFG_CAPACITY;
+     int rc=decl_expr_match(t,DECL_CTL,script,text,&next->match,&next->branch);
+-    if(rc) goto done;
+-    if(next->match.kind!=LX06_MATCH_EXACT && next->match.kind!=LX06_MATCH_TEMPLATE) goto accept;
+-    if(next->match.index<0) { rc=CFG_INVALID; goto done; }
+-    const char *raw=decl_ctl_row(t,(size_t)next->match.index);
+-    struct cfg_row row;
+-    if(!raw) { rc=CFG_INVALID; goto done; }
+-    rc=cfg_parse_row(raw,&row); if(rc) goto done;
+-    /* cfg and table are borrowed unchanged for this synchronous call. */
+-    if(row.ref_count!=(size_t)next->match.var_count) { rc=CFG_INVALID; goto done; }
+-    for(size_t i=0;i<row.arg_count;i++) {
+-        const struct cfg_arg *arg=&row.args[i];
+-        const char *value=raw+arg->offset; size_t n=arg->length;
+-        if(*arg->ref) {
+-            int v=0;
+-            while(v<next->match.var_count && strcmp(arg->ref,next->match.vars[v].name)) v++;
+-            if(v==next->match.var_count) { rc=CFG_INVALID; goto done; }
+-            value=next->match.vars[v].value; n=strlen(value);
+-        }
+-        if(n>=sizeof(next->params[i].value)) { rc=CFG_CAPACITY; goto done; }
+-        strcpy(next->params[i].key,arg->key);
+-        memcpy(next->params[i].value,value,n); /* calloc supplies terminator */
++    if(!rc && (next->match.kind==LX06_MATCH_EXACT || next->match.kind==LX06_MATCH_TEMPLATE)) {
++        if(next->match.index<0) rc=CFG_INVALID;
++        else rc=decl_expr_map_control(decl_ctl_row(t,(size_t)next->match.index),next);
+     }
+-    strcpy(next->op,row.op); next->count=row.arg_count;
+-accept:
+-    *out=*next;
+-done:
++    if(!rc) *out=*next;
+     memset(next,0,sizeof(*next)); free(next); return rc;
+ }
+--- a/declaration-reader.c
++++ b/declaration-reader.c
+@@ -153,3 +153,5 @@
+     int branch;
+     return decl_expr_match(t,scope,script,text,out,&branch);
+ }
++
++#include "expression-window.inc"

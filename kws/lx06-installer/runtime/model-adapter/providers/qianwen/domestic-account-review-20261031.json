@@ -1,0 +1,178 @@
+{
+  "review_date": "2026-10-31",
+  "retrieved_at_utc": "2026-10-31T15:53:59.172245+00:00",
+  "scope": "Unauthenticated read-only public documentation/source GET only. No QR creation, SMS, login, account, model, risk SDK execution or private credential access.",
+  "method": "Windows curl.exe --fail --silent --show-error --connect-timeout 5 --max-time 15; SHA256 over exact response bytes; excerpts are whitespace-normalized public text.",
+  "resources": [
+    {
+      "id": "official_a2a",
+      "url": "https://developers.qianwen.com/qianwen-open-docs/agent/a2a-server.html",
+      "status": "retrieved",
+      "bytes": 383855,
+      "sha256": "29df5b0063ec252be2c27570f09f40be9d8f3eb16fc71da91447a0c9d4792e87",
+      "excerpts": [
+        {
+          "term": "企业开发者",
+          "text": "eplink 半屏容器 Deeplink 本页目录 文档中心 下载 Markdown 复制给 LLM 千问AI智能体（Agent）服务端接口接入规范 ​ 平台介绍 ​ 平台概述 ​ 千问开放平台是面向企业开发者的 AI 能力接入平台，旨在将企业自有 AI智能体（Agent） 的服务能力与千问AI深度融合。平台通过标准化的接入协议与规范，帮助企业以独立 AI智能体（Agent）（分身）形态快速入驻千问，构建面向千问用户的品牌专属智能交互体验。 接入流程总览 注册入驻 ：在千问开放平台注册企业主体，创建业务，获取应用凭证。 实现账号授权 ：按照 OAuth 2.0 标准协议，完成千问与开发者之间的双向用户授权对接。 接入 AI智能体（Agent） 智能体 ：按照 AI智能体（Agent） 网关接入协议规范，部署品牌 AI智能体（Agent） 服务并实现 SSE 流式对话与事件回调能力。 联调测试 ：在预发环境完成端到端对话、卡片渲染、H5 跳转及授权链路的功能验证。 正式上线 ：切换至线上环境，面向千问用户提供服务。 名词解释 ​ 名词 说明 开发者/品牌方 在平台注册的企业主体，通过提供自身服务能力接入千问 AI AI智能体（Agent） 能力 分身（AI智能体（Agent）） 品牌方在千问内的独立智能体形态，具备品牌人格、知识库与履约能力，承载品牌专属对话与业务流转。 业务 开发者"
+        },
+        {
+          "term": "client_secret",
+          "text": "。 业务 开发者在平台上具体运营的服务单元，一个企业可创建一个或多个业务，不同业务提供不同的 AI 服务。 应用凭证 业务创建成功后平台分配的唯一标识，包含 app_id 、 client_id 、 client_secret ，用于接口调用的身份标识与鉴权。 AI智能体（Agent）网关接入方案 ​ 接入说明 ​ 分身的Chat数据经过千问服务端，二级H5页面数据则是和业务后端直接通信 系统架构图 ​ 安全审核：千问会对用户的输入（文本/图片/文件等）进行审核；对三方AI智能体（Agent）输出的纯文本进行安审，如果输出中带有文件或图片地址等内容，不会审核 分身AI智能体（Agent）是一个独立的品牌方业务私域： 当用户进入该场景的时候，首先检查用户对业务授权情况，如果授权不满足，则提示用户授权 如果用户已有授权，千问app将创建一个分身容器的实例，其中包含两个部分： 分身Chat容器： 提供Markdown Over SSE的通信能力，经过千问AI智能体（Agent）网关，从合作伙伴的AI智能体（Agent）服务获取对话流数据 用户输入框组建（包含多模态输入），按照如下方式实现 千问Chat容器提供api，合作方可以使用资源ID获得可以在公网下载文件资源的下载URL（有有效期） 多模态输入框支持语音输入能力，但是语音将在千问侧完成ASR识别，转换成文字发送到合作伙伴的分身AI智"
+        },
+        {
+          "term": "app_id",
+          "text": "识库与履约能力，承载品牌专属对话与业务流转。 业务 开发者在平台上具体运营的服务单元，一个企业可创建一个或多个业务，不同业务提供不同的 AI 服务。 应用凭证 业务创建成功后平台分配的唯一标识，包含 app_id 、 client_id 、 client_secret ，用于接口调用的身份标识与鉴权。 AI智能体（Agent）网关接入方案 ​ 接入说明 ​ 分身的Chat数据经过千问服务端，二级H5页面数据则是和业务后端直接通信 系统架构图 ​ 安全审核：千问会对用户的输入（文本/图片/文件等）进行审核；对三方AI智能体（Agent）输出的纯文本进行安审，如果输出中带有文件或图片地址等内容，不会审核 分身AI智能体（Agent）是一个独立的品牌方业务私域： 当用户进入该场景的时候，首先检查用户对业务授权情况，如果授权不满足，则提示用户授权 如果用户已有授权，千问app将创建一个分身容器的实例，其中包含两个部分： 分身Chat容器： 提供Markdown Over SSE的通信能力，经过千问AI智能体（Agent）网关，从合作伙伴的AI智能体（Agent）服务获取对话流数据 用户输入框组建（包含多模态输入），按照如下方式实现 千问Chat容器提供api，合作方可以使用资源ID获得可以在公网下载文件资源的下载URL（有有效期） 多模态输入框支持语音输入能力，但是语音将在千问侧完成ASR"
+        }
+      ]
+    },
+    {
+      "id": "official_h5",
+      "url": "https://developers.qianwen.com/qianwen-open-docs/h5-auth/index.html",
+      "status": "retrieved",
+      "bytes": 19436,
+      "sha256": "f0c352fc455148830466ee8469b159876d1da8bb3021972dc19a916ca58ac492",
+      "excerpts": [
+        {
+          "term": "免登",
+          "text": "vigation Agent服务端 千问卡片 H5与授权 入驻千问 主题 菜单 回到顶部 Sidebar Navigation H5与授权 开发指南 接入指南 H5 JS SDK 常见问题 授权规范 免登流程 暗黑适配 卡片与H5通信 资源 效果预览 本页目录 文档中心 下载 Markdown 复制给 LLM H5与授权 ​ 千问客户端为三方 H5 页面提供容器能力、账号授权、免登、暗黑适配与卡片通信等接入能力。本章节面向 H5 端开发者，覆盖授权页接入、授权规范、免登流程、暗黑适配、卡片与 H5 通信以及常见问题。 快速开始 ​ 已安装 Qwen DevTools？点击下方按钮，基于官方授权页模板直接创建项目，跑通后再按 接入指南 替换业务参数。 使用模板 在 Qwen DevTools 中使用授权页模板 请在浏览器提示中允许打开开发工具。尚未安装时，可前往下载。 重新打开 下载开发工具 关闭 文档列表 ​ 接入指南 — Web Component、Qwen DevTools 与 React / Vue 三种接入方式，Props 属性说明。 H5 JS SDK — API 清单、接入指引与版本变更记录。 常见问题 — 覆盖接入、前端、容器 API、后端与合规问题。 授权规范 — 三方授权绑定页的流程、UI、接口、安全与合规约束。 免登流程 — 通过 sso_code 换取会话身份"
+        }
+      ]
+    },
+    {
+      "id": "official_h5_sso",
+      "url": "https://developers.qianwen.com/qianwen-open-docs/h5-auth/sso-flow.html",
+      "status": "retrieved",
+      "bytes": 41388,
+      "sha256": "6740858a5c3197e53f1530a2452d023eeadce407917af3bc1dbdfc811bdf2f4c",
+      "excerpts": [
+        {
+          "term": "qwen.login",
+          "text": "-> B{Cookie 中是否有\\n有效的用户身份？} B -->|有效| C[直接使用 Cookie\\n访问三方接口] C --> D([正常业务访问]) B -->|无效 / 不存在| E[调用 qwen.login\\n获取 sso_code] E -->|成功| F[H5 携带 sso_code\\n请求三方服务端] E -->|授权失效或尚未绑定| M[用户确认后调用\\nqwen.authorizeApp] M -->|授权成功，重新获取 code| E M -->|用户取消或授权失败| N[停止本次免登\\n等待用户重新授权] E -->|参数或网络等其他错误| O[展示错误，按原因排查] F --> G[三方服务端调用\\n千问 sso/token 接口] G --> H[千问服务端返回\\n开发者 access_token] H --> I[三方服务端\\n通过 access_token 查询用户身份] I --> J[三方服务端\\n创建会话并写入 Cookie] J --> K[H5 收到用户身份\\n及会话 Cookie] K --> C D --> L{Cookie 是否过期？} L -->|未过期| D L -->|已过期| E style A fill:#4CAF50,color:#fff,stroke:#388E3C style D fill:#4CAF50,colo"
+        },
+        {
+          "term": "sso_code",
+          "text": "黑适配 卡片与H5通信 资源 效果预览 本页目录 文档中心 下载 Markdown 复制给 LLM 推荐流程：优先复用 Cookie 登录态；Cookie 无效时通过千问端 JS Bridge 获取 sso_code ，再由三方服务端完成身份换取和 Cookie 写入。 ⚠️ accessToken 只应在三方服务端保存和使用，不要下发到 H5 页面。 如果用户授权已失效，或采用后置授权但尚未完成绑定，需要先完成应用授权，再重新获取 sso_code 。具体处理见 授权后继续免登 。 流程概览 ​ flowchart TD A([H5 页面打开]) --> B{Cookie 中是否有\\n有效的用户身份？} B -->|有效| C[直接使用 Cookie\\n访问三方接口] C --> D([正常业务访问]) B -->|无效 / 不存在| E[调用 qwen.login\\n获取 sso_code] E -->|成功| F[H5 携带 sso_code\\n请求三方服务端] E -->|授权失效或尚未绑定| M[用户确认后调用\\nqwen.authorizeApp] M -->|授权成功，重新获取 code| E M -->|用户取消或授权失败| N[停止本次免登\\n等待用户重新授权] E -->|参数或网络等其他错误| O[展示错误，按原因排查] F --> G[三方服务端调用\\n千问"
+        },
+        {
+          "term": "access_token",
+          "text": "登\\n等待用户重新授权] E -->|参数或网络等其他错误| O[展示错误，按原因排查] F --> G[三方服务端调用\\n千问 sso/token 接口] G --> H[千问服务端返回\\n开发者 access_token] H --> I[三方服务端\\n通过 access_token 查询用户身份] I --> J[三方服务端\\n创建会话并写入 Cookie] J --> K[H5 收到用户身份\\n及会话 Cookie] K --> C D --> L{Cookie 是否过期？} L -->|未过期| D L -->|已过期| E style A fill:#4CAF50,color:#fff,stroke:#388E3C style D fill:#4CAF50,color:#fff,stroke:#388E3C style B fill:#FF9800,color:#fff,stroke:#F57C00 style L fill:#FF9800,color:#fff,stroke:#F57C00 style E fill:#2196F3,color:#fff,stroke:#1565C0 style F fill:#2196F3,color:#fff,stroke:#1565C0 style G fill:#9C27B0,color:#fff,stroke:#7B1FA2 "
+        },
+        {
+          "term": "H5",
+          "text": " 免登流程 | 千问技术文档 Skip to content 千问技术文档 搜索 ⌘ Ctrl K Main Navigation Agent服务端 千问卡片 H5与授权 入驻千问 主题 菜单 回到顶部 Sidebar Navigation H5与授权 开发指南 接入指南 H5 JS SDK 常见问题 授权规范 免登流程 暗黑适配 卡片与H5通信 资源 效果预览 本页目录 文档中心 下载 Markdown 复制给 LLM 推荐流程：优先复用 Cookie 登录态；Cookie 无效时通过千问端 JS Bridge 获取 sso_code ，再由三方服务端完成身份换取和 Cookie 写入。 ⚠️ accessToken 只应在三方服务端保存和使用，不要下发到 H5 页面。 如果用户授权已失效，或采用后置授权但尚未完成绑定，需要先完成应用授权，再重新获取 sso_code 。具体处理见 授权后继续免登 。 流程概览 ​ flowchart TD A([H5 页面打开]) --> B{Cookie 中是否有\\n有效的用户身份？} B -->|有效| C[直接使用 Cookie\\n访问三方接口] C --> D([正常业务访问]) B -->|无效 / 不存在| E[调用 qwen.login\\n获取 sso_code] E -->|成功| F[H"
+        }
+      ]
+    },
+    {
+      "id": "official_h5_sdk_guide",
+      "url": "https://developers.qianwen.com/qianwen-open-docs/h5-auth/js-sdk-guide.html",
+      "status": "retrieved",
+      "bytes": 31034,
+      "sha256": "1b0e8bcc3c17f51a0d8bbfd4a80d0ae1d9308ce0e973a258fbaaf048962fc2f0",
+      "excerpts": [
+        {
+          "term": "命令式 API（Bridge 调用）",
+          "text": "); } 统一约定 ​ 命令式 API 与事件式 API ​ SDK 对外能力分两类，可并列使用： 命令式 API（Bridge 调用） 通过标准层发起一次调用，多为 异步 ：支持 Promise 或 success / fail / complete 回调 （见下文「标准调用格式」）。绝大多数 qwen.* 属于此类。 事件式 API 与 微信小程序 同形，提供 on… / off… ，用于订阅宿主侧发生的系统类变化（例如主题在明暗之间切换）。 不是 一次性的 Bridge 调用， 无 Promise ；注册后由宿主在适当时机触发你传入的回调。 取消监听 ： off… 须传入与 on… 完全相同的函数引用 ，否则无法移除。 标准调用格式 ​ 以下主要适用于 命令式 API 。所有命令式 API 均以 qwen. 直接调用，支持 回调 和 Promise 两种风格。 回调风格 ：传入 su"
+        },
+        {
+          "term": "宿主",
+          "text": "wen.* 属于此类。 事件式 API 与 微信小程序 同形，提供 on… / off… ，用于订阅宿主侧发生的系统类变化（例如主题在明暗之间切换）。 不是 一次性的 Bridge 调用， 无 Promise ；注册后由宿主在适当时机触发你传入的回调。 取消监听 ： off… 须传入与 on… 完全相同的函数引用 ，否则无法移除。 标准调用格式 ​ 以下主要适用于 命令式 API 。所有命令式 API 均以 qwen. 直接调用，支持 回调 和 Promise 两种风格。 回调风格 ：传入 success / fail / complete 回调函数。 javascript qwen. getEnvInfo ({ keys: [ \"appVersion\" , \"platform\" ], success ( res ) { // res 直接为业务数据，无额外包装 console. log "
+        },
+        {
+          "term": "window",
+          "text": "pt > 将 src 指向上方 0.22.0 对应地址（或你实际使用的版本路径）。 脚本执行后会在 window 上挂载 qwen （ 全局 qwen 与 window.qwen 同源 ）；请在 加载完成后再 调用下文 API。 如何使用类型包 ​ 若业务使用 TypeScript ，请下载类型包并放入工程目录（例如 types/qwen-js-sdk.d.ts ），在 tsconfig.json 中纳入，以获得 qwen / window.qwen 的类型提示（ 不参与运行时 ）。当前版本（ 0.22.0 ）下载地址： https://g.alicdn.com/code/npm/@ali/qwen-js-sdk/0.22.0/qwen-js-sdk.d.ts tsconfig.json 示例： json { \"compilerOptions\" : { \"target\" : \"ES2020"
+        }
+      ]
+    },
+    {
+      "id": "official_sdk_types",
+      "url": "https://g.alicdn.com/code/npm/@ali/qwen-js-sdk/0.22.0/qwen-js-sdk.d.ts",
+      "status": "retrieved",
+      "bytes": 13127,
+      "sha256": "8189d937e5a4d869ccef82fc25ac57554bd8e17dfd07cc56e3308ddc0f4bd049",
+      "excerpts": [
+        {
+          "term": "export interface SendMessageParams",
+          "text": "ult { } export interface ScanQRCodeParams { } export interface ScanQRCodeResult { result: string; } export interface SendMessageParams { query: string; newSession?: boolean; clientExtension?: { [k: string]: unknown; }; chatReqId?: string; appId?: string; mcpCode?: string; corpIdentity?: string; } export interface SendMessageResult { chatReqId?: string; } export interface SetAppStateParams { namespace: string; data: { [k: string]: unknown; }; notifyChanged?: boolean; } export interface SetAppStateResult { } export interface SetClipboardDataParams { data: string; } export interface SetClipboardD"
+        },
+        {
+          "term": "export interface SendMessageResult",
+          "text": "string]: unknown; }; chatReqId?: string; appId?: string; mcpCode?: string; corpIdentity?: string; } export interface SendMessageResult { chatReqId?: string; } export interface SetAppStateParams { namespace: string; data: { [k: string]: unknown; }; notifyChanged?: boolean; } export interface SetAppStateResult { } export interface SetClipboardDataParams { data: string; } export interface SetClipboardDataResult { } export interface SetStorageParams { appId: string; key: string; data: string; } export interface SetStorageResult { } export interface SetZoomEnabledParams { enabled?: boolean; } expor"
+        },
+        {
+          "term": "export interface InsertAnswerParams",
+          "text": "etStorageParams { appId: string; key: string; } export interface GetStorageResult { data: string; } export interface InsertAnswerParams { answer: string; query?: string; clientExtension?: { [k: string]: unknown; }; chatReqId?: string; } export interface InsertAnswerResult { } export interface LoginParams { appId: string; } export interface LoginResult { code: string; } export interface NavigateBackParams { } export interface NavigateToParams { url: string; appState?: { [k: string]: unknown; }; strategy?: \"replace\" | \"new\"; showTitleBar?: boolean; } export type OpenParams = { url: string; heigh"
+        },
+        {
+          "term": "export interface RequestParams",
+          "text": "erface RemoveStorageParams { appId: string; key: string; } export interface RemoveStorageResult { } export interface RequestParams { url: string; data?: { [k: string]: unknown; } | string; header?: { [k: string]: string; }; timeout?: number; method?: string; dataType?: string; } export interface RequestResult { data: string | { [k: string]: unknown; }; statusCode: number; header: { [k: string]: string; }; } export interface ResendCardMessageParams { requestId: string; sourceSeq: string; } export interface ResendCardMessageResult { } export interface ScanQRCodeParams { } export interface ScanQR"
+        },
+        {
+          "term": "export interface RequestResult",
+          "text": " string; header?: { [k: string]: string; }; timeout?: number; method?: string; dataType?: string; } export interface RequestResult { data: string | { [k: string]: unknown; }; statusCode: number; header: { [k: string]: string; }; } export interface ResendCardMessageParams { requestId: string; sourceSeq: string; } export interface ResendCardMessageResult { } export interface ScanQRCodeParams { } export interface ScanQRCodeResult { result: string; } export interface SendMessageParams { query: string; newSession?: boolean; clientExtension?: { [k: string]: unknown; }; chatReqId?: string; appId?: st"
+        }
+      ]
+    },
+    {
+      "id": "oss_a2a_readme",
+      "url": "https://raw.githubusercontent.com/moqimoqidea/qianwen_a2a/a12de07805f2fd2fd709047cac48e4b37d850631/README.md",
+      "status": "retrieved",
+      "bytes": 3433,
+      "sha256": "6458aca2086053060356f86821b5883b83e01e04e6d6eebf846d1aa7dd2fdee3",
+      "excerpts": [
+        {
+          "term": "QWEN_API_KEY",
+          "text": "env`，至少填写： ```dotenv QWEN_API_URL=https://你的模型地址/api/v2/apps/protocols/compatible-mode/v1/responses QWEN_API_KEY=你的新密钥 A2A_PUBLIC_URL=https://千问平台可访问的公网域名 ``` 启动： ```bash qwen-a2a ``` ### 后台运行测试服务 项目提供了后台启动和停止脚本。脚本会自动切换到项目根目录，从 `.env` 读取配置， 将输出追加到 `logs/qwen-a2a.log`，并把进程号写入 `logs/qwen-a2a.pid`： ```bash ./scripts/start-server.sh tail -f logs/qwen-a2a.log ./scripts/stop-server.sh ``` 等价的手动 `nohup` 命令如下： ```bash mkdir -p logs nohup .venv/bin/qwen-a2a >> logs/qwen-a2a.log 2>&1 & echo $! > logs/qwen-a2a.pid ``` 手动停止服务： ```bash kill \"$(cat logs/qwen-a2a.pid)\" rm -f logs/qwen-a2a.pid ``` 健康检查： ```ba"
+        },
+        {
+          "term": "Agent",
+          "text": " A2A 的非流式/流式请求分别转发到现有千问 Responses 兼容模型接口，并保留联网搜索能力。 ## 已实现 - `GET /.well-known/agent-card.json`：A2A Agent Card，声明 JSON-RPC 和流式能力。 - `POST /a2a`：支持 `message/send` 与 `message/stream`。 - 流式帧按千问规范输出：`task(submitted)` → `artifact-update` 增量 → `status-update(completed)`。 - 模型推理摘要映射为 `artifact.name=reasoning`，正文映射为 `artifact.name=message`。 - `POST /agent/event/callback`：接收 `audit.failed` 与 `conversation.terminated`，并中止匹配的活动请求。 - 可选千问请求签名校验。 - 模型密钥只从环境变量读取。 ## 本地启动 需要 Python 3.10 或更高版本。 ```bash python -m venv .venv source .venv/bin/activate pip install -e '.[dev]' cp .env.example .env ``` 编辑 `.env`，至少"
+        }
+      ]
+    },
+    {
+      "id": "oss_free_api_readme",
+      "url": "https://raw.githubusercontent.com/xiaoY233/Qwen-Free-API/673f5c041b5261a2f4940bed746113286d66190a/README.md",
+      "status": "retrieved",
+      "bytes": 7613,
+      "sha256": "3df8fed7b20c128af332d26e386a28590cf49671108e8effa476ea6a89873499",
+      "excerpts": [
+        {
+          "term": "tongyi_sso_ticket",
+          "text": " [通义千问](https://tongyi.aliyun.com/qianwen) 登录 进入通义千问随便发起一个对话，然后F12打开开发者工具，从Application > Cookies中找到`tongyi_sso_ticket`的值，这将作为Authorization的Bearer Token值：`Authorization: Bearer TOKEN` ![获取tongyi_sso_ticket](./doc/example-0.png) ### 方法2 从 [阿里云](https://www.aliyun.com/) 登录（如果该账号有服务器等重要资产不建议使用），如果该账号之前未进入过[通义千问](https://tongyi.aliyun.com/qianwen) ，需要先进入同意协议，否则无法生效。 然后F12打开开发者工具，从Application > Cookies中找到`login_aliyunid_ticket`的值，这将作为Authorization的Bearer Token值：`Authorization: Bearer TOKEN` ![获取login_aliyunid_ticket](./doc/example-7.png) ### 多账号接入 你可以通过提供多个账号的`tongyi_sso_ticket`或`login_aliyunid_tick"
+        },
+        {
+          "term": "login_aliyunid_ticket",
+          "text": "[通义千问](https://tongyi.aliyun.com/qianwen) ，需要先进入同意协议，否则无法生效。 然后F12打开开发者工具，从Application > Cookies中找到`login_aliyunid_ticket`的值，这将作为Authorization的Bearer Token值：`Authorization: Bearer TOKEN` ![获取login_aliyunid_ticket](./doc/example-7.png) ### 多账号接入 你可以通过提供多个账号的`tongyi_sso_ticket`或`login_aliyunid_ticket`，并使用,拼接提供： `Authorization: Bearer TOKEN1,TOKEN2,TOKEN3` 每次请求服务会从中挑选一个。 ## Docker部署 请准备一台具有公网IP的服务器并将8000端口开放。 拉取镜像并启动服务 ```shell docker run -it -d --init --name qwen-free-api-fix -p 8000:8000 -e TZ=Asia/Shanghai akashrajpuroh1t/qwen-free-api-fix:latest ``` 查看服务实时日志 ```shell docker logs -f qwen-free-"
+        },
+        {
+          "term": "F12",
+          "text": "/doc/example-4.png) ## 接入准备 ### 方法1 从 [通义千问](https://tongyi.aliyun.com/qianwen) 登录 进入通义千问随便发起一个对话，然后F12打开开发者工具，从Application > Cookies中找到`tongyi_sso_ticket`的值，这将作为Authorization的Bearer Token值：`Authorization: Bearer TOKEN` ![获取tongyi_sso_ticket](./doc/example-0.png) ### 方法2 从 [阿里云](https://www.aliyun.com/) 登录（如果该账号有服务器等重要资产不建议使用），如果该账号之前未进入过[通义千问](https://tongyi.aliyun.com/qianwen) ，需要先进入同意协议，否则无法生效。 然后F12打开开发者工具，从Application > Cookies中找到`login_aliyunid_ticket`的值，这将作为Authorization的Bearer Token值：`Authorization: Bearer TOKEN` ![获取login_aliyunid_ticket](./doc/example-7.png) ### 多账号接入 你可以通过提供多个账号的`to"
+        }
+      ]
+    },
+    {
+      "id": "oss_free_api_chat",
+      "url": "https://raw.githubusercontent.com/xiaoY233/Qwen-Free-API/673f5c041b5261a2f4940bed746113286d66190a/src/api/controllers/chat.ts",
+      "status": "retrieved",
+      "bytes": 30743,
+      "sha256": "d681b9485e161bbcecf39e2c17d10d52ab9b9d31340a86f372c70925ea7ab88c",
+      "excerpts": [
+        {
+          "term": "tongyi.aliyun.com",
+          "text": "Origin: \"https://tongyi.aliyun.com\"; Referer: \"https://tongyi.aliyun.com/\"",
+          "excerpt_kind": "Two exact field/value fragments selected from the retrieved public source; intervening unrelated headers omitted."
+        },
+        {
+          "term": "generateCookie",
+          "text": "ps://qianwen.biz.aliyun.com/dialog/session/delete`, { sessionId: sessionId, }, { headers: { Cookie: generateCookie(ticket), ...FAKE_HEADERS, }, timeout: 15000, validateStatus: () => true, } ); checkResult(result); logger.info(`Successfully removed conversation: ${sessionId}`); } catch (err) { logger.warn(`Failed to remove conversation ${sessionId}: ${err.message}`); // 不抛出异常，因为这是清理操作，失败不应影响主要功能 } } /** * 同步对话补全 * * @param model 模型名称 * @param messages 参考gpt系列消息格式，多轮对话请完整提供上下文 * @param searchType 搜索类型 * @param ticket tongyi_sso_ticket或login_aliyunid_ticket * @param refConvId 引用的会话ID * @param ret"
+        }
+      ]
+    }
+  ],
+  "interpretation_limits": [
+    "Public docs and type declarations describe a client integration contract; they do not establish actual account eligibility, valid independent speaker session, or model endpoint acceptance.",
+    "Open-source source inspection is not execution or live compatibility validation.",
+    "No claim that no supported path exists globally; this review did not establish a compatible domestic independent ARMv7 consumer-account path."
+  ]
+}

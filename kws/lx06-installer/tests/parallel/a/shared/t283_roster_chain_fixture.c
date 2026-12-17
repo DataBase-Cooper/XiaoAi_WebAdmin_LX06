@@ -1,0 +1,34 @@
+/* Compile the source witness in its original include environment. */
+#define _GNU_SOURCE
+#ifndef LX06_SETTINGS_DRAFT_FIXTURE
+#define LX06_SETTINGS_DRAFT_FIXTURE 1
+#endif
+#define LX06_TEST_FIXTURE_ONLY
+#ifndef LX06_REV11_DECLARATION_FIXTURE
+#define LX06_REV11_DECLARATION_FIXTURE 1
+#endif
+#define LX06_REV11_TEMPLATE_FIXTURE
+#ifndef LX06_REV12_EXPRESSION_FIXTURE
+#define LX06_REV12_EXPRESSION_FIXTURE 1
+#endif
+#ifndef LX06_REV12_RUNTIME_FIXTURE
+#define LX06_REV12_RUNTIME_FIXTURE 1
+#endif
+#ifndef LX06_REV12_DECLARATION_FIXTURE
+#define LX06_REV12_DECLARATION_FIXTURE 1
+#endif
+#define LX06_PARAMETER_PREPARATION_FIXTURE
+#define LX06_ROSTER_SELECTION_FIXTURE
+#define LX06_ROSTER_MATCHER_COMPOSITION
+#define LX06_REV12_WINDOW_FIXTURE
+#define LX06_RECOGNITION_WINDOW_FIXTURE
+#define LX06_REV12_RECOGNITION_FIXTURE
+#define LX06_PARAMETER_REPLY_FIXTURE
+#define LX06_PARAMETER_PROJECTION_FIXTURE
+#define LX06_REV12_GUARD_FIXTURE
+#define LX06_BOUND_CHANNEL_FIXTURE
+#include "declaration-reader.c"
+#include "listen-window.c"
+#include "recognition-policy.inc"
+#include "a09-record-type.inc"
+#include "test-t283-roster-chain.c"

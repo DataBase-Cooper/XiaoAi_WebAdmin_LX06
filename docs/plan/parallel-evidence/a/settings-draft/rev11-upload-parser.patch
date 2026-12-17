@@ -1,0 +1,73 @@
+--- a/ctl-config.h
++++ b/ctl-config.h
+@@ -50,6 +50,14 @@
+  * Opaque transport/audio/SET/workflow strings are declarations only. B owns
+  * caps, runtime operation validation, and connection policy. */
+ int cfg_parse(const char *header, size_t length, struct cfg *out);
++#ifndef LX06_REV11_UPLOAD_FIXTURE
++#error "revision11 upload parser extension is fixture-only"
++#endif
++/* Complete normalized immutable upload. The original parser loop stops at
++ * first executable line. Only complete leading blank/comment lines count
++ * toward CFG_DECL_BYTES and are checked as UTF-8. Body is opaque. No execute.
++ * Atomic cfg AND extent on error; header-only cfg_parse behavior unchanged. */
++int cfg_parse_script(const char *script, size_t length, struct cfg *out, size_t *extent);
+ /* TOKEN is private declaration input only; generic overrides reject it.
+  * Explicit secret save/sync belongs to the later T22 lifecycle consumer. */
+ int cfg_effective(const struct cfg *defaults, const struct cfg_override *overrides,
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -233,18 +233,30 @@
+     }
+     return CFG_OK;
+ }
+-int cfg_parse(const char *header,size_t length,struct cfg *out) {
++static int cfg_parse_common(const char *header,size_t length,int script,
++                            struct cfg *out,size_t *extent) {
+     if(!header||!out) return CFG_INVALID;
+-    if(length>CFG_DECL_BYTES) return CFG_CAPACITY;
+-    if(!cfg_utf8_valid(header,length)) return CFG_INVALID;
++    if(!script && length>CFG_DECL_BYTES) return CFG_CAPACITY;
++    if(!script && !cfg_utf8_valid(header,length)) return CFG_INVALID;
+     struct cfg *tmp=calloc(1,sizeof(*tmp)); if(!tmp) return CFG_CAPACITY;
+-    char line[CFG_DECL_BYTES+1]; size_t pos=0; int rc=CFG_OK;
+-    while(pos<length) {
+-        size_t end=pos; while(end<length&&header[end]!='\n') end++;
++    size_t limit=script && length>CFG_DECL_BYTES?CFG_DECL_BYTES+1:length;
++    char line[CFG_DECL_BYTES+2]; size_t pos=0; int rc=CFG_OK;
++    while(pos<limit) {
++        size_t end=pos; while(end<limit&&header[end]!='\n') end++;
+         size_t n=end-pos;
+         memcpy(line,header+pos,n); line[n]=0;
+         if(n&&line[n-1]=='\r') line[--n]=0;
+         char *p=line; while(ascii_space(*p)) p++;
++        /* Original classification is shared by both modes. A complete upload
++         * stops before body bytes; no second header/metadata grammar. */
++        if(script && *p && *p!='#') break;
++        if(script) {
++            if(end==limit || end+1>CFG_DECL_BYTES) {
++                rc=end==limit && length<=CFG_DECL_BYTES?CFG_INVALID:CFG_CAPACITY;
++                break;
++            }
++            if(!cfg_utf8_valid(header+pos,end+1-pos)) { rc=CFG_INVALID; break; }
++        }
+         if(!*p) { pos=end+(end<length); continue; }
+         if(*p!='#') break;
+         char *colon=strchr(p+1,':');
+@@ -269,8 +281,15 @@
+         pos=end+(end<length);
+     }
+     if(!rc) rc=validate(tmp);
+-    if(!rc) *out=*tmp;
++    if(!rc) { *out=*tmp; if(extent) *extent=pos; }
+     free(tmp); return rc;
++}
++int cfg_parse(const char *header,size_t length,struct cfg *out) {
++    return cfg_parse_common(header,length,0,out,NULL);
++}
++int cfg_parse_script(const char *script,size_t length,struct cfg *out,size_t *extent) {
++    if(!extent) return CFG_INVALID;
++    return cfg_parse_common(script,length,1,out,extent);
+ }
+ int cfg_effective(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out) {
+     if(!defaults||!out||(count&&!overrides)||count>CFG_ENTRIES) return CFG_INVALID;

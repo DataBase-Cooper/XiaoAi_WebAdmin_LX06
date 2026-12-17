@@ -1,0 +1,91 @@
+#!/bin/sh
+# LX06-LOG-NAME: 共享记忆
+# LX06-SCRIPT-VERSION: V20261218-sh165
+# LX06-RUN: root
+# LX06-RESIDENT: on
+# WEBD-UNINSTALL-TIMEOUT: 5
+# LX06-MCP-TOOL: self.memory.route
+# LX06-MCP-DESCRIPTION: 只读取本轮本机记忆操作的已完成结果，按原话简洁播报。
+# LX06-PANELS: eyJ2ZXJzaW9uIjoxLCJmb3JtIjp7InNlY3Rpb25zIjpbWyLmkJzntKIiLCJibHVlIixbImtleXdvcmQiLFsiQGZpbmQiLCJAcnVsZXMiXSwiY3Vyc29yIiwibW9kZSIsImhhc19yb3dzIl1dLFsi5p+l55yL5LiO57yW6L6RIiwidGVhbCIsWyJlbnRyaWVzIiwiZXJhc2UiLCJhcHByb3ZlIixbIkBsb2FkIiwiQHByZXYiLCJAbmV4dCJdXV0sWyLkvb/nlKjorr7nva4iLCJ2aW9sZXQiLFsiYWxsb3dfaG9tZSIsInNwZWFrX2RldGFpbHMiXV1dLCJmb290ZXIiOlsic2F2ZSJdLCJ3ZWlnaHRzIjpbMV0sInByaW1hcnkiOiJzYXZlIiwibGFiZWxzIjp7ImFkZCI6Iu+8iyDmlrDlop4iLCJyZW1vdmUiOiLliKDpmaQifX0sImVuIjp7IuaQnOe0oiI6IlNlYXJjaCIsIuWFs+mUruivjSI6IktleXdvcmQiLCLmnKzpobXorrDlvZUiOiJFbnRyaWVzIiwi56Gu6K6k5Yig6Zmk5pys6aG15YWo6YOo5Y6f6K6w5b2VIjoiQ29uZmlybSByZW1vdmluZyBldmVyeSBvcmlnaW5hbCBlbnRyeSBvbiB0aGlzIHBhZ2UiLCLmn6Xor6IiOiJTZWFyY2giLCLmkJzntKLorrDlv4YiOiJGaW5kIG1lbW9yaWVzIiwi6L6T5YWl5ZCN56ew44CB5YaF5a655oiW5Y+j5LukIjoiTmFtZSwgY29udGVudCBvciBwaHJhc2UiLCLmn6Xor6LorrDlv4YiOiJNZW1vcmllcyIsIuafpeWutuWxheWPo+S7pCI6IkhvbWUgcGhyYXNlcyIsIuW9k+WJjeWIl+ihqCI6IlJlc3VsdHMiLCLmn6XnnIvkuI7nvJbovpEiOiJWaWV3IGFuZCBlZGl0Iiwi6K6w5b+G5YiX6KGoIjoiRW50cmllcyIsIuWQjeensOaIluWPo+S7pCI6Ik5hbWUgb3IgcGhyYXNlIiwi5YaF5a655oiW5Yqo5L2cIjoiQ29udGVudCBvciBhY3Rpb24iLCLvvIsg5paw5aKeIjoiKyBBZGQiLCLkvb/nlKjorr7nva4iOiJTZXR0aW5ncyIsIuWFgeiuuOW3suehruiupOeahOWutuWxheWPo+S7pCI6IkVuYWJsZSBjb25maXJtZWQgaG9tZSBwaHJhc2VzIiwi56Gu6K6k5paw5aKe5oiW5L+u5pS55a625bGF5Y+j5Luk77yI5LuF5pSv5oyB5bey57uR5a6a55qE5Yay5Y6V44CB54Gv5oiW6aOO5omH77yJIjoiQ29uZmlybSBuZXcgb3IgY2hhbmdlZCBwaHJhc2VzIGZvciBsaW5rZWQgbGlnaHRzLCBmYW5zIG9yIGZsdXNoaW5nIiwi55So5bCP54ix6K+t6Z+z5pyX6K+75YW35L2T5o+Q6YaS5LqL6aG577yI5oi/6Ze05YaF5Y+v5ZCs6KeB77yJIjoiUmVhZCByZW1pbmRlciBkZXRhaWxzIGFsb3VkIChhdWRpYmxlIHRvIG90aGVycykiLCLph43mlrDor7vlj5YiOiJSZWxvYWQiLCLkv53lrZjmm7TmlLkiOiJTYXZlIGNoYW5nZXMifX0=
+# LX06-NORMALIZE: {}
+# LX06-EXTENSION-BEGIN
+# {"version":1,"title":"共享记忆与提醒","description":"留空可查全部。家居口令示例 “哪个房间太暗了” 对应 “打开这个房间的灯”。保存口令不会执行动作。","load":"load","fields":[{"name":"keyword","label":"关键词","type":"text","placeholder":"输入名称、内容或口令","maxBytes":96,"default":""},{"name":"entries","label":"本页记录","type":"textarea","default":"[]","maxBytes":2048},{"name":"cursor","label":"页面标记","type":"text","maxBytes":160,"default":""},{"name":"has_rows","label":"已有记录","type":"text","default":"no"},{"name":"mode","label":"列表类型","type":"text","default":"initial"},{"name":"erase","label":"确认删除本页全部原记录","type":"checkbox","widget":"switch","default":"false"},{"name":"approve","label":"确认新增或修改家居口令（仅支持已绑定的冲厕、灯或风扇）","type":"checkbox","widget":"switch","default":"false"},{"name":"allow_home","label":"允许已确认的家居口令","type":"checkbox","widget":"switch","default":"false"},{"name":"speak_details","label":"用小爱语音朗读具体提醒事项（房间内可听见）","type":"checkbox","widget":"switch","default":"false"}],"actions":[{"id":"load","label":"重新读取","fields":[]},{"id":"find","label":"查询记忆","fields":["cursor","entries","keyword"]},{"id":"rules","label":"查家居口令","fields":["cursor","entries","keyword"]},{"id":"prev","label":"上一页","fields":["cursor","entries","keyword"]},{"id":"next","label":"下一页","fields":["cursor","entries","keyword"]},{"id":"save","label":"保存更改","fields":["cursor","entries","keyword","erase","approve","allow_home","speak_details"]}],"row_types":[{"id":"memory_entry","fields":[{"name":"key","label":"名称或口令","type":"text","placeholder":"例如 老地方","required":true,"maxBytes":96},{"name":"value","label":"内容或动作","type":"textarea","placeholder":"例如 市人民医院","required":true,"maxBytes":240}]}],"repeat_inputs":[{"id":"entries","row_type":"memory_entry","minRows":0,"maxRows":5,"display_field":"key","reorder":false}],"conditions":[{"id":"existing","source":"settings.has_rows","equals":"yes"},{"id":"start","source":"settings.mode","equals":"initial"},{"id":"a","source":"settings.allow_home","equals":"true"},{"id":"b","source":"settings.allow_home","equals":"false"},{"id":"home","source":"settings.mode","equals":"rule"}],"visibility":[{"target":"actions.load","conditions":["start"]},{"target":"fields.erase","conditions":["existing"]},{"target":"fields.mode","conditions":["a","b"]},{"target":"fields.cursor","conditions":["a","b"]},{"target":"fields.has_rows","conditions":["a","b"]},{"target":"fields.approve","conditions":["home"]}]}
+# LX06-EXTENSION-END
+set -eu
+umask 077
+d=/tmp/lx06-memory-v1
+apps=/data/lx06/apps
+conf=/data/lx06/script-settings
+bin=$d/engine
+self=$apps/memory_mcp.sh
+case "${1:-}" in
+ --web-action)
+   case "$2" in load|save|prev|next|find|rules) ;; *) exit 2;; esac
+   if [ ! -x "$bin" ] || [ -L "$d" ] || [ ! -O "$d" ] || [ -L "$bin" ] || [ ! -O "$bin" ]; then
+      echo '{"message":"请先启动共享记忆脚本。"}'; exit 1
+   fi
+   setting=$conf/memory_mcp.sh.json
+   home=$(jsonfilter -i "$setting" -e '@.allow_home' 2>/dev/null || :)
+   details=$(jsonfilter -i "$setting" -e '@.speak_details' 2>/dev/null || :)
+   exec "$bin" web "$2" "$home" "$details";;
+ --uninstall) if [ ! -L "$d" ] && [ -O "$d" ]; then rm -f "$bin"; fi; exit 0;;
+ --local)
+   [ "$#" = 4 ] || exit 2
+   case "$2" in xz|doubao|chatgpt|deepseek|grok) ;; *) exit 2;; esac
+   [ ! -L "$d" ] && [ -O "$d" ] && [ ! -L "$bin" ] && [ -O "$bin" ] || exit 1
+   result=$("$bin" run "$2" "$4") || { r=$?; [ "$r" != 1 ] || exit 1; echo '{"code":1,"message":"记忆库暂不可用，未确认保存。"}';exit 0; }
+   case "$result" in
+    EXEC\|*|LIGHT\|*)
+     if [ "$3" = 1 ] && [ ! -L "$apps/mijia_mcp.sh" ] && [ -O "$apps/mijia_mcp.sh" ] &&
+         [ "$(jsonfilter -i "$conf/memory_mcp.sh.json" -e '@.allow_home' 2>/dev/null || :)" = true ]; then
+       case "$result" in
+        LIGHT\|*) exec /bin/sh "$apps/mijia_mcp.sh" --memory-room-light "${result#LIGHT|}";;
+        EXEC\|*) exec /bin/sh "$apps/mijia_mcp.sh" --memory-action "${result#EXEC|}";;
+       esac
+     fi
+     result='请先启用家居口令并挂载本地米家。';;
+   esac
+   set +u
+   . /usr/share/libubox/jshn.sh
+   json_init; json_add_int code 0; json_add_string message "$result"; json_add_int end_dialog 0; json_dump
+   exit 0;;
+ '') ;;
+ *) exit 1;;
+esac
+mkdir -m 700 "$d" 2>/dev/null || { [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && [ "$(ls -ld "$d" | cut -c1-10)" = drwx------ ]; }
+temp=$(mktemp "$d/engine.XXXXXX")
+trap 'rm -f "$temp"' EXIT
+sed -n 's/^# payload //p' "$0" | while IFS= read -r chunk; do printf '%b' "$chunk"; done | gzip -dc >"$temp"
+[ "$(sha256sum "$temp" | cut -d' ' -f1)" = @DIGEST@ ] || exit 2
+chmod 700 "$temp"
+mv -f "$temp" "$bin"
+while [ -x "$bin" ] && [ -f "$self" ]; do
+ mode=tick
+ if [ -s "$conf/memory_mcp.sh.json" ] && [ "$(jsonfilter -i "$conf/memory_mcp.sh.json" -e '@.speak_details' 2>/dev/null || :)" = true ]; then
+    mode=tick-detail
+ fi
+ if item=$("$bin" "$mode"); then
+    id=${item%% *};rest=${item#* }; lease=${rest%% *}; prompt=${rest#* }
+    receipt=retry
+    busy=0; /usr/lib/lx06/xiaoai/session-run busy || busy=$?
+    if [ "$busy" = 1 ];then
+       state=$(ubus -t 2 call mediaplayer media_control_play_status '{}' 2>/dev/null || :)
+       if [ "$(jsonfilter -s "$state" -e '@.status' 2>/dev/null || :)" = 0 ]; then
+          payload=$(
+             set +u
+             . /usr/share/libubox/jshn.sh
+             json_init
+             json_add_string text "$prompt"
+             json_add_int play 1
+             json_add_int save 0
+             json_dump
+          ) || payload=''
+          code=$(ubus -t 6 call mibrain text_to_speech "$payload" 2>/dev/null || :)
+          [ "$(jsonfilter -s "$code" -e '@.code' 2>/dev/null || :)" != 0 ] || receipt=ok
+       fi
+    fi
+    "$bin" finish "$id" "$lease" "$receipt" || :
+ fi
+ sleep 10
+done
+exit 0

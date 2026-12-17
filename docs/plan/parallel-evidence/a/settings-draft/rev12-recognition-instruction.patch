@@ -1,0 +1,66 @@
+--- a/official-router.c
++++ b/official-router.c
+@@ -270,7 +270,7 @@
+     static xz_json_doc j;
+     if(xz_json_parse(&j,text,len))return;
+     int h=xz_json_object_get(&j,j.root,"header"),p=xz_json_object_get(&j,j.root,"payload");
+-    char ns[64],name[64],id[96],speech[512],word[128];
++    char ns[64],name[64],id[96],speech[512];
+     if(xz_json_get_string(&j,h,"namespace",ns,sizeof(ns))||strcmp(ns,"SpeechRecognizer")||
+        xz_json_get_string(&j,h,"name",name,sizeof(name))||strcmp(name,"RecognizeResult")||
+        xz_json_get_string(&j,h,"dialog_id",id,sizeof(id)))return;
+@@ -290,50 +290,10 @@
+     struct dialog *old=find_dialog(id,0);if(old&&old->final)return;
+     int results=xz_json_object_get(&j,p,"results");
+     if(results<0||j.tokens[results].type!=XZ_JSON_ARRAY)return;
+-    if(xz_json_get_string(&j,j.tokens[results].first_child,"text",speech,sizeof(speech))||!normalize(speech,word))return;
+-    struct route synthesized,*r=match(word);
+-    if(!r && template_count) {
+-        int tr=template_resolve(word,&synthesized);
+-        if(tr<0) {
+-            note("prompt","reject");
+-            /* Block the official reply without starting a script. A dead gate
+-             * must not record a cancel it cannot enforce. */
+-            if(lx06_scripts_allowed() && gate_ready()) {
+-                struct dialog *blocked=find_dialog(id,1);
+-                if(blocked) {
+-                    blocked->final=1;blocked->canceled=1;
+-                    if(!save_canceled()){blocked->canceled=0;note("gate-state-failed","reject");}
+-                }
+-            }
+-            return;
+-        }
+-        if(tr==1) r=&synthesized;
+-    }
+-    if(!r)return;
+-    /* A bound official keyword does not forward other scripts. An empty
+-     * channel on the bound script is passthrough at wake time, so a later
+-     * ASR final is not a second sentence for anyone else. */
+-    {
+-        char bind_id[65];
+-        int bind_state=lx06_official_bind_decide_at(LX06_OFFICIAL_BIND_PATH,OR_APPS,bind_id,sizeof(bind_id));
+-        if(bind_state==LX06_BIND_ARMED &&
+-           (strcmp(r->name,bind_id) || !lx06_local_channel_armed_at(OR_APPS,bind_id)))
+-            return;
+-    }
+-    snprintf(matched_name,sizeof(matched_name),"%s",r->name);
+-    /* Reject BEFORE canceling official playback or preempting a conversation. */
+-    if(!lx06_scripts_allowed()){note("scripts-disabled",r->name);return;}
+-    if(worker||!gate_ready()){note("unavailable",r->name);return;}
+-    struct dialog *d=find_dialog(id,1);if(!d){note("dialog-capacity",r->name);return;}
+-    d->final=1;d->canceled=1;
+-    if(!save_canceled()){d->canceled=0;note("gate-state-failed",r->name);return;}
+-#ifdef OR_TEST
+-    note("matched",r->name);
+-#else
+-    worker=fork();
+-    if(worker==0){if(logfd>=0)close(logfd);if(notifyfd>=0)close(notifyfd);_exit(dispatch(*r,word,current_marker));}
+-    if(worker<0){worker=0;d->canceled=0;note("fork-failed",r->name);}
+-#endif
++    /* HOST PATCH: original FINAL/dedup/marker/parser above retained.
++     * Raw decoded user text goes to the unique retained matcher. */
++    if(xz_json_get_string(&j,j.tokens[results].first_child,"text",speech,sizeof(speech)))return;
++    oi_recognize(id,speech);
+ }
+ /* Start at EOF. Rotation/truncation starts a new stream, never replay the
+  * previous boot's command log. Limit work per event-loop iteration. */

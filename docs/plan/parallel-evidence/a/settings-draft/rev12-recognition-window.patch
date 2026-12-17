@@ -1,0 +1,113 @@
+--- a/listen-window.h
++++ b/listen-window.h
+@@ -38,6 +38,9 @@
+     struct lx06_listen_asr asr;
+     unsigned start_ms; /* 0 = 5000, then clamped to 1000..15000 */
+     unsigned max_ms; /* 0 = window_ms or 10000, clamped to 3000..15000 */
++    /* Private host callback; no product ABI or second matcher. */
++    void *recognition_ctx;
++    int (*recognize)(void *, const char *, struct lx06_match_result *, int *);
+ };
+ 
+ struct lx06_listen_outcome {
+--- a/listen-window.c
++++ b/listen-window.c
+@@ -1,5 +1,8 @@
+ #include "listen-window.h"
+ #include "template-runtime.h"
++#ifndef LX06_RECOGNITION_WINDOW_FIXTURE
++#error "recognition WINDOW callback is fixture-only"
++#endif
+ #ifndef LX06_REV12_WINDOW_FIXTURE
+ #error "expression WINDOW is fixture-only"
+ #endif
+@@ -56,8 +59,11 @@
+ static void consider(struct lx06_listen_window *w, const char *text) {
+     struct lx06_match_result mr;
+     int branch=-1;
+-    if (lx06_expr_template_match(text, w->cfg.cands, w->cfg.cand_count,
+-                                  &mr, &branch, EXPR_MATCH_STEPS) != 0) {
++    int rc=w->cfg.recognize ?
++        w->cfg.recognize(w->cfg.recognition_ctx,text,&mr,&branch) :
++        lx06_expr_template_match(text,w->cfg.cands,w->cfg.cand_count,
++                                 &mr,&branch,EXPR_MATCH_STEPS);
++    if (rc != 0) {
+         finish(w, LX06_LISTEN_ASR_FAIL, LX06_PROMPT_ASR);
+         return;
+     }
+--- a/expression-window.inc
++++ b/expression-window.inc
+@@ -1,5 +1,6 @@
+ /* Included only in the original declaration-reader TU, after its one mapper. */
+ #include "expression-window.h"
++#include "recognition-window.h"
+ struct decl_expr_window {
+     struct decl_table table;
+     struct lx06_match_candidate candidates[CFG_CANDIDATES];
+@@ -13,8 +14,9 @@
+     volatile unsigned char *s=p;
+     while(n--) *s++=0;
+ }
+-struct decl_expr_window *decl_expr_window_open(const struct cfg *c, const char *app,
+-    const char *script, const struct lx06_listen_asr *asr, uint64_t now) {
++struct decl_expr_window *decl_expr_window_open_rec(const struct cfg *c, const char *app,
++    const char *script, const struct lx06_listen_asr *asr, uint64_t now,
++    rec_window_match recognize,void *recognition_ctx) {
+     if(!c || !app || !script || !asr) return NULL;
+     size_t length=strnlen(script,65);
+     if(!length || length>64 || !cfg_utf8_valid(script,length)) return NULL;
+@@ -46,11 +48,16 @@
+     struct lx06_listen_config config={0};
+     config.cands=w->candidates; config.cand_count=(int)count; config.asr=*asr;
+     config.start_ms=control.start_ms; config.max_ms=control.max_ms;
++    config.recognize=recognize; config.recognition_ctx=recognition_ctx;
+     w->window=lx06_listen_open(&config,now);
+     if(!w->window) goto bad;
+     return w;
+ bad:
+     decl_expr_window_close(w); return NULL;
++}
++struct decl_expr_window *decl_expr_window_open(const struct cfg *c,const char *app,
++    const char *script,const struct lx06_listen_asr *asr,uint64_t now) {
++    return decl_expr_window_open_rec(c,app,script,asr,now,NULL,NULL);
+ }
+ int decl_expr_window_feed(struct decl_expr_window *w, const void *pcm, size_t bytes, uint64_t now) {
+     if(!w || w->cancelled || w->failed) return CFG_INVALID;
+--- a/expression-guard.inc
++++ b/expression-guard.inc
+@@ -26,10 +26,11 @@
+         out->match.index=-1; out->branch=-1;
+     }
+ }
+-struct decl_expr_guard *decl_expr_guard_open(bound_resolve resolve, void *resolve_ctx,
++struct decl_expr_guard *decl_expr_guard_open_rec(bound_resolve resolve, void *resolve_ctx,
+     const char *app, const char *script, const char *source, const char *wake_text,
+     uint64_t owner, uint64_t epoch, bound_current current, void *ctx,
+-    const struct lx06_listen_asr *asr, uint64_t now) {
++    const struct lx06_listen_asr *asr, uint64_t now,
++    rec_window_match recognize,void *recognition_ctx) {
+     if(!resolve || !current || !app || !asr) return NULL;
+     size_t n=strnlen(app,81);
+     if(!n || n>80) return NULL;
+@@ -41,12 +42,20 @@
+     if(expr_guard_check(g,now) ||
+        resolve(resolve_ctx,g->delivery.script,owner,epoch,&effective) || !effective ||
+        expr_guard_check(g,now)) goto bad;
+-    g->inner=decl_expr_window_open(effective,selected_app,g->delivery.script,asr,now);
++    g->inner=decl_expr_window_open_rec(effective,selected_app,g->delivery.script,asr,now,
++                                        recognize,recognition_ctx);
+     if(!g->inner || expr_guard_check(g,now)) goto bad;
+     g->delivery.legacy=0; g->delivery.match.kind=LX06_MATCH_NONE;
+     g->delivery.match.index=-1; g->busy=0; return g;
+ bad:
+     decl_expr_guard_close(g); return NULL;
++}
++struct decl_expr_guard *decl_expr_guard_open(bound_resolve resolve,void *resolve_ctx,
++    const char *app,const char *script,const char *source,const char *wake_text,
++    uint64_t owner,uint64_t epoch,bound_current current,void *ctx,
++    const struct lx06_listen_asr *asr,uint64_t now) {
++    return decl_expr_guard_open_rec(resolve,resolve_ctx,app,script,source,wake_text,
++        owner,epoch,current,ctx,asr,now,NULL,NULL);
+ }
+ int decl_expr_guard_feed(struct decl_expr_guard *g,const void *pcm,size_t bytes,uint64_t now) {
+     if(!g || g->busy || g->failed) return CFG_INVALID;

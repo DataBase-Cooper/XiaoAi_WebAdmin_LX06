@@ -1,0 +1,49 @@
+{
+  "status": "public-source-audit-only-not-account-validated",
+  "account": "domestic-qianwen.com-phone-account",
+  "not_equivalent_to": "chat.qwen.ai Qwen Code OAuth",
+  "web_version": "4.12.6",
+  "observed_on": "2026-11-01",
+  "qr": {
+    "origin": "https://api.qianwen.com",
+    "generate": "/api/account/login/v2/qrcode/generate",
+    "status": "/api/account/login/v2/qrcode/status",
+    "cancel": "/api/account/login/v2/qrcode/cancel",
+    "method": "POST",
+    "headers": {"Content-Type": "application/json", "X-Platform": "pc_tongyi", "qw-utdid": "official-client-generated-device-identifier"},
+    "credentials": "speaker-owned-private-cookie-jar",
+    "content_template": "https://m.qianwen.com/app/tongyi/tongyi-hybrid/qr-login?id={urlencoded_requestId}&pha=true",
+    "states": ["INIT", "SCANNED", "SUCCESS", "FAIL", "TIMEOUT"],
+    "default_poll_ms": 2000,
+    "not_tested": ["QR creation", "phone APP approval", "Set-Cookie after confirmation", "session refresh"]
+  },
+  "identity": {
+    "url": "https://api.qianwen.com/growth/user/benefit/user/member/info",
+    "method": "POST",
+    "body": {"clientChannel": "PC"},
+    "required": ["HTTP success", "success=true", "failed=false", "nonempty data.userId"]
+  },
+  "chat": {
+    "url": "https://chat2.qianwen.com/api/v2/chat",
+    "query": {"biz_id": "ai_qwen", "fe_version": "1.0.0"},
+    "csrf_cookie_preference": ["_samesite_flag_", "t"],
+    "security": {
+      "region": "cn",
+      "businessScene": "qwen_web",
+      "scene": "qwen_chat",
+      "useSignature": true,
+      "signature_arithmetic": "two HMAC-SHA256/Base64 operations; synthetic official-JS vectors and stock ARM libcrypto verified offline",
+      "registration_origin": "https://sec.qianwen.com",
+      "required_server_state": ["eo-clt-dvidn", "eo-clt-actkn", "server-issued one-use eo-clt-bacsft entries"],
+      "registration_caveat": "the public UMID fallback still calls browser-feature collection and real registration; independent ARM acceptance is unverified"
+    },
+    "not_verified": ["legitimate standalone-device security registration and renewal", "real account session renewal", "server acceptance of signatures using legitimately issued state", "real request history envelope", "SSE delta semantics", "provider completion and cancel events", "model catalog"]
+  },
+  "sms": {
+    "official_page": "https://passport.qianwen.com/havanaone/login/login.htm?bizEntrance=qianwen_unified_login&bizName=tongyi&lang=zh_CN",
+    "send_path": "/havanaone/loginLegacy/sms/sendSms.do",
+    "login_path": "/havanaone/loginLegacy/sms/loginReg.do",
+    "requires_official_risk_checks": true,
+    "bypass_or_hardcoded_cookies": false
+  }
+}

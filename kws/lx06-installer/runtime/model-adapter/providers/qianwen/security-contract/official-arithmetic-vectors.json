@@ -1,0 +1,63 @@
+{
+  "kind": "official-sdk-arithmetic-only",
+  "sdk_sha256": "ca861f0343fa9692b7824afd37bbcb11383b843655b3ddc4427693aae2da1825",
+  "registered_device": false,
+  "browser_fingerprint": false,
+  "accounts": false,
+  "network": false,
+  "cases": [
+    {
+      "name": "utf8-body",
+      "device": "fixture-device",
+      "version": "1.0.0",
+      "kp": "fixture-kp",
+      "data": {
+        "biz_id": "ai_qwen",
+        "req_id": "fixture-request",
+        "nonce": "fixture-nonce",
+        "timestamp": 1900000000123
+      },
+      "sacsft": "fixture-server-issued-token",
+      "timestamp": "1900000000456",
+      "body": "{\"messages\":[{\"content\":\"请介绍北京故宫。\"}]}",
+      "values": "ai_qwenfixture-requestfixture-nonce1900000000123",
+      "sign": "2VEyHq5YtWhckTe0q/xGfh3VRCn0AWd1UsvbTlQDZSM=",
+      "body_sign": "wuMH2wDtIibaTvqOmHATOsFLji908qg+tGRS1Ppzrn0="
+    },
+    {
+      "name": "no-body",
+      "device": "fixture-device",
+      "version": "1.0.0",
+      "kp": "fixture-kp",
+      "data": {
+        "biz_id": "ai_qwen",
+        "nonce": "fixture-next",
+        "timestamp": 1900000001000
+      },
+      "sacsft": "fixture-next-token",
+      "timestamp": "1900000001123",
+      "body": "",
+      "values": "ai_qwenfixture-next1900000001000",
+      "sign": "Evgp1AT/fZ9mhaA1wjji0PlSNKBnCZXQGomko8aUcKk=",
+      "body_sign": ""
+    },
+    {
+      "name": "order-and-escaped-bytes",
+      "device": "fixture-device-2",
+      "version": "1.0.0",
+      "kp": "fixture-kp",
+      "data": {
+        "req_id": "fixture-A",
+        "biz_id": "ai_qwen",
+        "nonce": "fixture-B",
+        "timestamp": 1900000002000
+      },
+      "sacsft": "fixture-token/plus+=",
+      "timestamp": "1900000002123",
+      "body": "{\"text\":\"line\\n\\\"quote\\\"\"}",
+      "values": "fixture-Aai_qwenfixture-B1900000002000",
+      "sign": "8qr5KMDw/RFNDl65arkKZwuEINZxTBRMQ8B5quKIjQ8=",
+      "body_sign": "y2T9DllWuGyDBsoGS26lNVO6QUwMrdrcpsPwmWngDAc="
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+--- a/bound-channel.c
++++ b/bound-channel.c
+@@ -9,7 +9,7 @@
+     char script[65];
+     bound_current current;
+     void *ctx;
+-    int ready, cancelled;
++    int ready, cancelled, scope;
+ };
+ struct bound_channel *bound_channel_resolve_open(bound_resolve resolve, void *resolve_ctx,
+     const char *script, const char *source, const char *text,
+@@ -44,7 +44,7 @@
+     /* Reuse original script/source/text validation without inventing a hit. */
+     if(wt1_dispatch_legacy(&b->delivery,script,text,source,owner,epoch)) goto bad;
+     strcpy(b->script,b->delivery.script);
+-    b->current=guard;b->ctx=ctx;
++    b->current=guard;b->ctx=ctx;b->scope=DECL_LOCAL;
+     if(current(b,now)) goto bad;
+     const char *marker=cfg_value(c,!strcmp(source,"official")?
+         "LX06-OFFICIALWAKEUP":"LX06-LOCALWAKEUP");
+@@ -100,7 +100,7 @@
+         /* Snapshot the original result. Never match/parse the final again.
+          * dispatch_result supports in-place delivery and restores script. */
+         if(wt1_dispatch_result(&b->delivery,value.text,b->candidates,
+-              (int)b->table.count[DECL_LOCAL],&value.match,b->delivery.source,
++              (int)b->table.count[b->scope],&value.match,b->delivery.source,
+               b->delivery.owner,b->delivery.epoch)) {
+             bound_channel_cancel(b,now);return -1;
+         }
+@@ -133,3 +133,5 @@
+     /* These are public candidate values; no full effective cfg retained. */
+     free(b);
+ }
++
++#include "recognition-channel-adapter.inc"

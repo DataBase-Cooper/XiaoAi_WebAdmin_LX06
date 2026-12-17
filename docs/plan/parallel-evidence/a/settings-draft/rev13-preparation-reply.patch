@@ -1,0 +1,60 @@
+--- a/listen-window.h
++++ b/listen-window.h
+@@ -64,4 +64,9 @@
+ void lx06_listen_cancel(struct lx06_listen_window *w, uint64_t now);
+ void lx06_listen_close(struct lx06_listen_window *w);
+ int lx06_listen_busy(const struct lx06_listen_window *w);
++#ifdef LX06_PARAMETER_REPLY_SOURCE_FIXTURE
++/* Original WINDOW lends its ONE existing reask counter to original reply.
++ * Callback is synchronous, may cancel, and must not close/free this WINDOW. */
++int lx06_listen_begin_reply(struct lx06_listen_window *,int (*)(void *,int *),void *);
+ #endif
++#endif
+--- a/listen-window.c
++++ b/listen-window.c
+@@ -163,3 +163,12 @@
+ int lx06_listen_busy(const struct lx06_listen_window *w) {
+     return w && !w->finished;
+ }
++
++#ifdef LX06_PARAMETER_REPLY_SOURCE_FIXTURE
++int lx06_listen_begin_reply(struct lx06_listen_window *w,int (*begin)(void *,int *),void *ctx) {
++    if(!w||!begin||!w->finished||w->outcome.status!=LX06_LISTEN_HIT||w->reasks||w->asr_open||
++       w->outcome.readers_after_close||!w->cfg.asr.readers||w->cfg.asr.readers(w->cfg.asr.ctx))return -1;
++    int rc=begin(ctx,&w->reasks);
++    return rc||w->reasks!=1?-1:0;
++}
++#endif
+--- a/expression-guard.h
++++ b/expression-guard.h
+@@ -34,6 +34,9 @@
+ int decl_expr_guard_take_prepared(struct decl_expr_guard *,uint64_t,uint64_t,struct pp_request *,
+     int (*)(void *,const struct wt1_dispatch *,const struct pp_values *),void *);
+ #endif
++#ifdef LX06_PARAMETER_REPLY_SOURCE_FIXTURE
++int decl_expr_guard_begin_reply(struct decl_expr_guard *,uint64_t,uint64_t,int (*)(void *,int *),void *);
++#endif
+ void decl_expr_guard_cancel(struct decl_expr_guard *, uint64_t);
+ /* Single-threaded synchronous owner only. Close after the active call returns,
+  * never from a callback. Reentrant operations refuse; cancel is deferred until
+--- a/expression-guard.inc
++++ b/expression-guard.inc
+@@ -181,6 +181,18 @@
+     g->busy=1;int rc=expr_guard_check(g,0);
+     if(!rc){*out=g->delivery;*control=g->control;}g->busy=0;return rc;
+ }
++#ifdef LX06_PARAMETER_REPLY_SOURCE_FIXTURE
++int decl_expr_guard_begin_reply(struct decl_expr_guard *g,uint64_t owner,uint64_t epoch,
++    int (*begin)(void *,int *),void *ctx) {
++    if(!g||g->busy||g->failed||!g->ready||!begin||owner!=g->delivery.owner||epoch!=g->delivery.epoch)return CFG_INVALID;
++    g->busy=1;int rc=CFG_INVALID;
++    if(!expr_guard_check(g,0)) {
++        rc=lx06_listen_begin_reply(g->inner->window,begin,ctx);
++        if(expr_guard_check(g,0))rc=CFG_INVALID;
++    }
++    g->busy=0;return rc;
++}
++#endif
+ void decl_expr_guard_cancel(struct decl_expr_guard *g,uint64_t now) {
+     if(!g) return;
+     g->cancelled=1;

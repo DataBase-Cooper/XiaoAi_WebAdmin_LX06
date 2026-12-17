@@ -1,0 +1,199 @@
+--- a/template-matcher.c
++++ b/template-matcher.c
+@@ -75,6 +75,8 @@
+     return 64;
+ }
+ 
++#include "template-runtime.h"
++
+ struct lx06_seg {
+     int var;
+     char lit[513];
+@@ -86,7 +88,7 @@
+ struct lx06_pat {
+     int ok, segs, vars, fixed;
+     char skeleton[513];
+-    struct lx06_seg seg[8];
++    struct lx06_seg seg[9];
+ };
+ 
+ static int script_same(const char *a, const char *b) {
+@@ -107,7 +109,7 @@
+     p = norm;
+     while (*p) {
+         struct lx06_seg *seg;
+-        if (pat->segs == 8) return 0;
++        if (pat->segs == 9) return 0;
+         seg = &pat->seg[pat->segs++];
+         if (*p == '{') {
+             const char *e = strchr(p, '}');
+@@ -150,26 +152,46 @@
+ static int capture_raw(struct lx06_match_var *var,const struct raw_map *map,int at,int end,const struct lx06_seg *seg) {
+     if(end<=at)return 0;
+     int start=map->start[at],bytes=map->end[end-1]-start;
+-    int chars=char_count(map->text+start,bytes);
+-    if(chars<seg->vmin || chars>seg->vmax || bytes>256)return 0;
++    if(bytes>256)return 0; /* normalized length is checked by match_from */
+     memset(var,0,sizeof(*var));strcpy(var->name,seg->name);
+     memcpy(var->value,map->text+start,(size_t)bytes);return 1;
+ }
++struct lx06_match_walk {
++    unsigned *remaining;
++    int *exhausted;
++    int (*accept)(void *, const struct lx06_match_var *, int, const unsigned char *);
++    void *ctx;
++    unsigned char coverage[513];
++};
+ static int match_from(const char *text, int at, int bytes, const struct lx06_pat *pat, int si,
+-                      struct lx06_match_var *vars, int *var_count, const struct raw_map *map) {
++                      struct lx06_match_var *vars, int *var_count, const struct raw_map *map, struct lx06_match_walk *walk) {
+     const struct lx06_seg *seg;
+-    if (si == pat->segs) return at == bytes;
++    if(walk) {
++        if(*walk->exhausted) return 0;
++        if(!*walk->remaining) { *walk->exhausted=1; return 0; }
++        --*walk->remaining;
++    }
++    if (si == pat->segs) {
++        if(at!=bytes) return 0;
++        return walk?walk->accept(walk->ctx,vars,*var_count,walk->coverage):1;
++    }
+     seg = &pat->seg[si];
+     if (!seg->var) {
+         if (at + seg->lit_bytes > bytes || memcmp(text + at, seg->lit, (size_t)seg->lit_bytes)) return 0;
+-        return match_from(text, at + seg->lit_bytes, bytes, pat, si + 1, vars, var_count, map);
++        if(walk) memset(walk->coverage+at,1,(size_t)seg->lit_bytes);
++        int rc=match_from(text, at + seg->lit_bytes, bytes, pat, si + 1, vars, var_count, map, walk);
++        if(walk) memset(walk->coverage+at,0,(size_t)seg->lit_bytes);
++        return rc;
+     }
+     if (si + 1 == pat->segs) {
+         int chars = char_count(text + at, bytes - at);
+         if (chars < seg->vmin || chars > seg->vmax) return 0;
+         if (!capture_raw(&vars[*var_count],map,at,bytes,seg)) return 0;
+         (*var_count)++;
+-        return 1;
++        if(!walk) return 1;
++        int rc=match_from(text,bytes,bytes,pat,si+1,vars,var_count,map,walk);
++        --*var_count;
++        return rc;
+     }
+     {
+         int taken = 0, i = at;
+@@ -185,7 +207,7 @@
+             memcpy(saved, vars, sizeof(saved));
+             if (!capture_raw(&vars[*var_count],map,at,i,seg)) continue;
+             (*var_count)++;
+-            if (match_from(text, i, bytes, pat, si + 1, vars, var_count, map)) return 1;
++            if (match_from(text, i, bytes, pat, si + 1, vars, var_count, map, walk)) return 1;
+             *var_count = saved_n;
+             memcpy(vars, saved, sizeof(saved));
+         }
+@@ -193,14 +215,18 @@
+     return 0;
+ }
+ 
+-int lx06_template_match(const char *text, const struct lx06_match_candidate *cands,
+-                        int count, struct lx06_match_result *out) {
++#include "template-expression.inc"
++#include "template-runtime.inc"
++
++static int expr_match_inner(const char *text, const struct lx06_match_candidate *cands,
++                        int count, struct lx06_match_result *out, int *branch, unsigned *remaining,
++                        const unsigned char *exact) {
+     char norm[513];
+     struct raw_map map;
+     int i, best_fixed = -1, best_index = -1, best_line = 0, scripts = 0;
+     const char *best_script = "";
+     struct lx06_match_var best_vars[4];
+-    int best_var_count = 0, incomplete = 0;
++    int best_var_count = 0, incomplete = 0, best_branch = -1;
+     if (!out) return -1;
+     memset(out, 0, sizeof(*out));
+     out->index = -1;
+@@ -210,7 +236,7 @@
+     for (i = 0; i < count; i++) {
+         char phrase[513];
+         struct raw_map pm;
+-        if (!cands[i].phrase || strchr(cands[i].phrase, '{')) continue;
++        if (!exact[i]) continue;
+         if (!mapped_normalize(cands[i].phrase, phrase, &pm)) continue;
+         if (strcmp(phrase, norm)) continue;
+         if (best_index < 0 || !script_same(cands[i].script, best_script)) {
+@@ -241,15 +267,16 @@
+     scripts = 0;
+     best_script = "";
+     for (i = 0; i < count; i++) {
+-        struct lx06_pat pat;
+-        struct lx06_match_var vars[4];
+-        int var_count = 0;
+-        if (!cands[i].phrase || !strchr(cands[i].phrase, '{')) continue;
+-        if (!parse_pat(cands[i].phrase, &pat)) continue;
+-        if (!match_from(norm, 0, (int)strlen(norm), &pat, 0, vars, &var_count, &map)) {
+-            if (pat.vars && !strcmp(norm, pat.skeleton)) incomplete = 1;
++        struct expr_runtime_hit pat={0};
++        if (exact[i]) continue;
++        int rc=expr_runtime_match(cands[i].phrase,norm,&map,remaining,&pat);
++        if(rc) return rc;
++        if (pat.fixed<0) {
++            if(pat.incomplete) incomplete=1;
+             continue;
+         }
++        int var_count=pat.var_count;
++        struct lx06_match_var *vars=pat.vars;
+         if (pat.fixed > best_fixed) {
+             best_fixed = pat.fixed;
+             best_index = i;
+@@ -257,6 +284,7 @@
+             best_script = cands[i].script ? cands[i].script : "";
+             best_var_count = var_count;
+             memcpy(best_vars, vars, sizeof(best_vars));
++            best_branch=pat.branch;
+             scripts = 1;
+         } else if (pat.fixed == best_fixed) {
+             if (!script_same(cands[i].script, best_script)) {
+@@ -266,6 +294,7 @@
+                 best_line = cands[i].line;
+                 best_var_count = var_count;
+                 memcpy(best_vars, vars, sizeof(best_vars));
++                best_branch=pat.branch;
+             }
+         }
+     }
+@@ -281,6 +310,7 @@
+         out->fixed_chars = best_fixed;
+         out->var_count = best_var_count;
+         memcpy(out->vars, best_vars, sizeof(out->vars));
++        *branch=best_branch;
+         return 0;
+     }
+     if (incomplete) {
+@@ -292,4 +322,27 @@
+     return 0;
+ }
+ 
+-#include "template-expression.inc"
++
++int lx06_expr_template_match(const char *text, const struct lx06_match_candidate *cands,
++                             int count, struct lx06_match_result *out, int *branch, unsigned budget) {
++    if(!text || !out || !branch || count<0 || count>1024 || (count && !cands) ||
++       !budget || budget>EXPR_MATCH_STEPS) return EXPR_INVALID;
++    /* Bounded copy also protects UTF-8 decoding at a caller guard page. */
++    size_t n=expr_runtime_strlen(text,513);
++    if(n>512) return EXPR_CAPACITY;
++    char copy[513]; memcpy(copy,text,n); copy[n]=0;
++    if(!expr_valid_utf8(copy,n)) return EXPR_INVALID;
++    unsigned char exact[1024];
++    int rc=expr_runtime_validate(cands,count,exact);
++    if(rc) return rc;
++    struct lx06_match_result next; int selected=-1;
++    rc=expr_match_inner(copy,cands,count,&next,&selected,&budget,exact);
++    memset(copy,0,sizeof(copy));
++    if(!rc) { *out=next; *branch=selected; }
++    return rc;
++}
++int lx06_template_match(const char *text, const struct lx06_match_candidate *cands,
++                        int count, struct lx06_match_result *out) {
++    int branch;
++    return lx06_expr_template_match(text,cands,count,out,&branch,EXPR_MATCH_STEPS);
++}

@@ -1,0 +1,87 @@
+--- a/expression-window.inc
++++ b/expression-window.inc
+@@ -14,9 +14,9 @@
+     volatile unsigned char *s=p;
+     while(n--) *s++=0;
+ }
+-struct decl_expr_window *decl_expr_window_open_rec(const struct cfg *c, const char *app,
++static struct decl_expr_window *decl_expr_window_open_rec_impl(const struct cfg *c, const char *app,
+     const char *script, const struct lx06_listen_asr *asr, uint64_t now,
+-    rec_window_match recognize,void *recognition_ctx) {
++    rec_window_match recognize,void *recognition_ctx,cfg_list_approve approve,void *source_context) {
+     if(!c || !app || !script || !asr) return NULL;
+     size_t length=strnlen(script,65);
+     if(!length || length>64 || !cfg_utf8_valid(script,length)) return NULL;
+@@ -25,7 +25,7 @@
+     struct decl_expr_window *w=calloc(1,sizeof(*w));
+     if(!w) return NULL;
+     strcpy(w->script,script);
+-    if(decl_compile(c,app,&w->table)) goto bad;
++    if(approve?decl_compile_rows(c,app,&w->table,approve,source_context):decl_compile(c,app,&w->table)) goto bad;
+     size_t count=w->table.count[DECL_CTL], bytes=0;
+     if(!count || count>CFG_CANDIDATES) goto bad;
+     for(size_t i=0;i<count;i++) {
+@@ -54,6 +54,15 @@
+     return w;
+ bad:
+     decl_expr_window_close(w); return NULL;
++}
++struct decl_expr_window *decl_expr_window_open_rec(const struct cfg *c,const char *app,
++        const char *script,const struct lx06_listen_asr *asr,uint64_t now,rec_window_match recognize,void *context) {
++    return decl_expr_window_open_rec_impl(c,app,script,asr,now,recognize,context,NULL,NULL);
++}
++struct decl_expr_window *decl_expr_window_open_rec_rows(const struct cfg *c,const char *app,
++        const char *script,const struct lx06_listen_asr *asr,uint64_t now,rec_window_match recognize,void *context,
++        cfg_list_approve approve,void *source_context) {
++    return approve&&recognize?decl_expr_window_open_rec_impl(c,app,script,asr,now,recognize,context,approve,source_context):NULL;
+ }
+ struct decl_expr_window *decl_expr_window_open(const struct cfg *c,const char *app,
+     const char *script,const struct lx06_listen_asr *asr,uint64_t now) {
+--- a/expression-guard.inc
++++ b/expression-guard.inc
+@@ -26,11 +26,11 @@
+         out->match.index=-1; out->branch=-1;
+     }
+ }
+-struct decl_expr_guard *decl_expr_guard_open_rec(bound_resolve resolve, void *resolve_ctx,
++static struct decl_expr_guard *decl_expr_guard_open_rec_impl(bound_resolve resolve, void *resolve_ctx,
+     const char *app, const char *script, const char *source, const char *wake_text,
+     uint64_t owner, uint64_t epoch, bound_current current, void *ctx,
+     const struct lx06_listen_asr *asr, uint64_t now,
+-    rec_window_match recognize,void *recognition_ctx) {
++    rec_window_match recognize,void *recognition_ctx,cfg_list_approve approve,void *source_context) {
+     if(!resolve || !current || !app || !asr) return NULL;
+     size_t n=strnlen(app,81);
+     if(!n || n>80) return NULL;
+@@ -42,13 +42,29 @@
+     if(expr_guard_check(g,now) ||
+        resolve(resolve_ctx,g->delivery.script,owner,epoch,&effective) || !effective ||
+        expr_guard_check(g,now)) goto bad;
+-    g->inner=decl_expr_window_open_rec(effective,selected_app,g->delivery.script,asr,now,
+-                                        recognize,recognition_ctx);
++    g->inner=approve?decl_expr_window_open_rec_rows(effective,selected_app,g->delivery.script,asr,now,
++        recognize,recognition_ctx,approve,source_context):
++        decl_expr_window_open_rec(effective,selected_app,g->delivery.script,asr,now,recognize,recognition_ctx);
+     if(!g->inner || expr_guard_check(g,now)) goto bad;
+     g->delivery.legacy=0; g->delivery.match.kind=LX06_MATCH_NONE;
+     g->delivery.match.index=-1; g->busy=0; return g;
+ bad:
+     decl_expr_guard_close(g); return NULL;
++}
++struct decl_expr_guard *decl_expr_guard_open_rec(bound_resolve resolve,void *resolve_ctx,
++    const char *app,const char *script,const char *source,const char *wake_text,
++    uint64_t owner,uint64_t epoch,bound_current current,void *ctx,
++    const struct lx06_listen_asr *asr,uint64_t now,rec_window_match recognize,void *recognition_ctx) {
++    return decl_expr_guard_open_rec_impl(resolve,resolve_ctx,app,script,source,wake_text,owner,epoch,
++        current,ctx,asr,now,recognize,recognition_ctx,NULL,NULL);
++}
++struct decl_expr_guard *decl_expr_guard_open_rec_rows(bound_resolve resolve,void *resolve_ctx,
++    const char *app,const char *script,const char *source,const char *wake_text,
++    uint64_t owner,uint64_t epoch,bound_current current,void *ctx,
++    const struct lx06_listen_asr *asr,uint64_t now,rec_window_match recognize,void *recognition_ctx,
++    cfg_list_approve approve,void *source_context) {
++    return approve&&recognize?decl_expr_guard_open_rec_impl(resolve,resolve_ctx,app,script,source,wake_text,
++        owner,epoch,current,ctx,asr,now,recognize,recognition_ctx,approve,source_context):NULL;
+ }
+ struct decl_expr_guard *decl_expr_guard_open(bound_resolve resolve,void *resolve_ctx,
+     const char *app,const char *script,const char *source,const char *wake_text,

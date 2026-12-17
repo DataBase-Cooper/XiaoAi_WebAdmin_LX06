@@ -1,0 +1,172 @@
+{
+  "repository": "https://github.com/dpirch/libfvad",
+  "commit": "532ab666c20d3cfda38bca63abbb0f152706c369",
+  "scope": "Fixed public third-party source manifest for independent QUESTION-only endpoint host experiments; not production.",
+  "files": {
+    "AUTHORS": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/AUTHORS",
+      "sha256": "cd9bea3aacbdb2a25763835e029f0ea34198dfc35687616a6ce29e7db1b6114a",
+      "bytes": 3158
+    },
+    "CMakeLists.txt": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/CMakeLists.txt",
+      "sha256": "6a57da7ed6b46d3dc8efc80d619e77770cca896cb3f88b33c62ce486e172f691",
+      "bytes": 321
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/LICENSE",
+      "sha256": "78b16d4e803975e0c5d826339c607d0676192a40e2c510c10b2cb4ab4cde416a",
+      "bytes": 1543
+    },
+    "Makefile.am": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/Makefile.am",
+      "sha256": "b988fee1eb2b0ab8d161381c14bb330d9bb6a111147428557371f3b3e1e175c4",
+      "bytes": 352
+    },
+    "PATENTS": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/PATENTS",
+      "sha256": "01462e2068d1a04c2274f3389773014c14ed9bc3446b28303543bd3e3c064145",
+      "bytes": 1388
+    },
+    "README.md": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/README.md",
+      "sha256": "05dbcf148c00c358b3fbcc510083c7963d70fcd320d8981edd3d1e362d7d6bc7",
+      "bytes": 2949
+    },
+    "configure.ac": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/configure.ac",
+      "sha256": "b6d3f84a463596683ba43009e47dd004029abf9ff00447a11428f426e00ddb4e",
+      "bytes": 1473
+    },
+    "include/fvad.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/include/fvad.h",
+      "sha256": "a7ed028c3f685396bf65da7fc81a753cb0f94eec7a494072bec587725d53862e",
+      "bytes": 2636
+    },
+    "src/CMakeLists.txt": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/CMakeLists.txt",
+      "sha256": "5571714aee4a3dc5cc7da1189baf7dc7a6111d7088e9b5ae97837160b9bba56c",
+      "bytes": 992
+    },
+    "src/Makefile.am": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/Makefile.am",
+      "sha256": "b0a30d51a9071212c6ad356f68b7dca9314550b77331906849f32f34e8d2e515",
+      "bytes": 899
+    },
+    "src/common.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/common.h",
+      "sha256": "9d5a991e13bf73bd93a7e2e101db719da9e14086e5f1b1bbf63b082e524daee3",
+      "bytes": 1081
+    },
+    "src/fvad.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/fvad.c",
+      "sha256": "9732d0060d4aa1219a8c2465ac983b1f6bc719ece0827b36fb1ebb6730f3c095",
+      "bytes": 2399
+    },
+    "src/signal_processing/division_operations.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/division_operations.c",
+      "sha256": "fb57461a7bcbfffecc3e4a8c641c4183e2ab427685cb3b3ad7d737dda3cb6d56",
+      "bytes": 833
+    },
+    "src/signal_processing/energy.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/energy.c",
+      "sha256": "fef67abfc5708274799f5a3fdb3df4fa91a950dd6a98ffdaf9738b32fccfef1a",
+      "bytes": 1088
+    },
+    "src/signal_processing/get_scaling_square.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/get_scaling_square.c",
+      "sha256": "edbd3619857bc3aa9ddfcbf1201a6c907a61bece038fce41afe3589c1a4bc277",
+      "bytes": 1308
+    },
+    "src/signal_processing/resample_48khz.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/resample_48khz.c",
+      "sha256": "65f9c0333bfa40c197486a4e63c9d444be8f0089d6e041b6d42d3fcbb6390f5c",
+      "bytes": 2041
+    },
+    "src/signal_processing/resample_by_2_internal.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/resample_by_2_internal.c",
+      "sha256": "f7ab177a112a5f4093abde5b483973da5338a0913b7347bcff10eb5c731503ac",
+      "bytes": 9976
+    },
+    "src/signal_processing/resample_by_2_internal.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/resample_by_2_internal.h",
+      "sha256": "1b4b66058aa8a64601a0beb01bf8fc112387b3c6a2db9ec1e9fadc37096b982b",
+      "bytes": 1314
+    },
+    "src/signal_processing/resample_fractional.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/resample_fractional.c",
+      "sha256": "ed4ac3498d41e3ad466f25cf291f23a57a29a5c4c248ccc9312407f32eff26be",
+      "bytes": 2340
+    },
+    "src/signal_processing/signal_processing_library.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/signal_processing_library.h",
+      "sha256": "806fc377bf6486bca6f9df366f68421801d377d025c87af13348d2a383b9ecbd",
+      "bytes": 3089
+    },
+    "src/signal_processing/spl_inl.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/spl_inl.c",
+      "sha256": "6f17afe654639115b46197ffc03f30af5e8297701025039e5b3623f2e3608835",
+      "bytes": 1011
+    },
+    "src/signal_processing/spl_inl.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/signal_processing/spl_inl.h",
+      "sha256": "56125f099bf55b2bb64a6fc2182936c6d897a6ffc6926134db9033ae061e5acd",
+      "bytes": 2360
+    },
+    "src/vad/vad_core.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_core.c",
+      "sha256": "5556689c9acd6e68b4b8c67b3271a72e2a3b136d77f2ee87ad6a6364e75dd800",
+      "bytes": 25995
+    },
+    "src/vad/vad_core.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_core.h",
+      "sha256": "6dd5d59939033333822cb60bcd6adeb86e7e6e8afa60643894ea9ed424f7965d",
+      "bytes": 3828
+    },
+    "src/vad/vad_filterbank.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_filterbank.c",
+      "sha256": "c44eb10c2a70810cef6720a7846ea3638e933cf1ed85affaac2dba0e6927210d",
+      "bytes": 13914
+    },
+    "src/vad/vad_filterbank.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_filterbank.h",
+      "sha256": "3c0704f9d917fabd927a228175edefd4934351ab8229292969b54217a30ab793",
+      "bytes": 1791
+    },
+    "src/vad/vad_gmm.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_gmm.c",
+      "sha256": "f45eeafdbea7491301e7eb57a7cbb2a720dc43f9e256e3f8fa944f0d3f0e6067",
+      "bytes": 2995
+    },
+    "src/vad/vad_gmm.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_gmm.h",
+      "sha256": "a9c51c01dae8eed13b17507b9f2e1a6ec248297f4372124f0b59ace88f46d16f",
+      "bytes": 1415
+    },
+    "src/vad/vad_sp.c": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_sp.c",
+      "sha256": "9b7718a283c04c13caeb1c4174d63cc6de9a7c02dad05c65d2cbc5df2686a059",
+      "bytes": 5673
+    },
+    "src/vad/vad_sp.h": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/src/vad/vad_sp.h",
+      "sha256": "5de6fc001a838f8cd9acab67c082695a8ed37c8f905bf3abac122c5edb17f041",
+      "bytes": 2031
+    },
+    "tools/import-commit": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/tools/import-commit",
+      "sha256": "37578b1e4318f5486554caa4410c5fdfc5176371ceb527fbc55f40f7af06cc34",
+      "bytes": 41
+    },
+    "tools/import-paths": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/tools/import-paths",
+      "sha256": "c086917d148f4755f63b649e2c7b65c4a3ba815b6936943d81ac0dc0a59f96cb",
+      "bytes": 2891
+    },
+    "tools/import.sh": {
+      "url": "https://raw.githubusercontent.com/dpirch/libfvad/532ab666c20d3cfda38bca63abbb0f152706c369/tools/import.sh",
+      "sha256": "2d2290f2920de7e11cfa4fb6ad74053b36c497282d7e78a618359275a66ec1ac",
+      "bytes": 999
+    }
+  }
+}

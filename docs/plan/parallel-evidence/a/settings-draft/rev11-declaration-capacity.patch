@@ -1,0 +1,74 @@
+--- a/ctl-config.h
++++ b/ctl-config.h
+@@ -9,13 +9,19 @@
+ 
+ /* Draft resource ceilings, not newly approved product/wire limits. */
+ #define CFG_BYTES 8192
+-#define CFG_ENTRIES 128
++/* Private declaration analysis budget, separate from CFG_BYTES records. */
++#ifndef LX06_REV11_DECLARATION_FIXTURE
++#error "revision11 declaration capacity is fixture-only"
++#endif
++#define CFG_DECL_BYTES 65536
++#define CFG_CANDIDATES 1024
++#define CFG_ENTRIES 512
+ #define CFG_APPS 16
+ #define CFG_ARGS 32
+ enum cfg_status { CFG_OK=0, CFG_INVALID=-1, CFG_CAPACITY=-2, CFG_PENDING_FLOW=-3 };
+-struct cfg_entry { char key[81]; uint16_t offset; unsigned char overridden; };
++struct cfg_entry { char key[81]; uint32_t offset; unsigned char overridden; };
+ struct cfg {
+-    char arena[CFG_BYTES+1];
++    char arena[CFG_DECL_BYTES+1];
+     struct cfg_entry entries[CFG_ENTRIES];
+     size_t used, count;
+     char apps[CFG_APPS][33];
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -91,7 +91,7 @@
+             if(y-x==b-a&&!memcmp(x,a,(size_t)(b-a))) return CFG_INVALID;
+             prior=e+1;
+         }
+-        if(++r.phrase_count>128) return CFG_CAPACITY;
++        if(++r.phrase_count>CFG_CANDIDATES) return CFG_CAPACITY;
+         if(q==end) break;
+         p=q+1; if(p==end) return CFG_INVALID;
+     }
+@@ -179,7 +179,7 @@
+     }
+     if(c->count==CFG_ENTRIES||c->used+n>sizeof(c->arena)) return CFG_CAPACITY;
+     struct cfg_entry *e=&c->entries[c->count++];
+-    strcpy(e->key,key); e->offset=(uint16_t)c->used; e->overridden=(unsigned char)overridden;
++    strcpy(e->key,key); e->offset=(uint32_t)c->used; e->overridden=(unsigned char)overridden;
+     memcpy(c->arena+c->used,value,n); c->used+=n;
+     return CFG_OK;
+ }
+@@ -190,7 +190,7 @@
+      * APPS list never silently falls back to APP, including an empty list. */
+     if(!apps) apps=legacy;
+     if(apps&&*apps) {
+-        char list[CFG_BYTES+1]; strcpy(list,apps); char *p=list;
++        char list[CFG_DECL_BYTES+1]; strcpy(list,apps); char *p=list;
+         while(p) {
+             char *end=strchr(p,','); if(end) *end++=0;
+             p=trim(p);
+@@ -229,16 +229,16 @@
+             const char *v=cfg_value(c,key);
+             if(v&&*v) { count++; for(;*v;v++) if(*v=='|') count++; }
+         }
+-        if(count>128) return CFG_CAPACITY;
++        if(count>CFG_CANDIDATES) return CFG_CAPACITY;
+     }
+     return CFG_OK;
+ }
+ int cfg_parse(const char *header,size_t length,struct cfg *out) {
+     if(!header||!out) return CFG_INVALID;
+-    if(length>CFG_BYTES) return CFG_CAPACITY;
++    if(length>CFG_DECL_BYTES) return CFG_CAPACITY;
+     if(!cfg_utf8_valid(header,length)) return CFG_INVALID;
+     struct cfg *tmp=calloc(1,sizeof(*tmp)); if(!tmp) return CFG_CAPACITY;
+-    char line[CFG_BYTES+1]; size_t pos=0; int rc=CFG_OK;
++    char line[CFG_DECL_BYTES+1]; size_t pos=0; int rc=CFG_OK;
+     while(pos<length) {
+         size_t end=pos; while(end<length&&header[end]!='\n') end++;
+         size_t n=end-pos;

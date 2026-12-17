@@ -1,0 +1,47 @@
+{
+  "observed_date": "2026-11-01",
+  "method": "read_only_GET_and_static_source_inspection",
+  "javascript_executed": false,
+  "qr_or_account_request_sent": false,
+  "public_sources": [
+    {
+      "url": "https://m.qianwen.com/app/tongyi/tongyi-hybrid/qr-login",
+      "bytes": 17720,
+      "sha256": "3da04ff62403916cd970bd0880b75bc34492efae1500a14dea4997b61c27348a",
+      "version_referenced": "1.1.2"
+    },
+    {
+      "url": "https://g.alicdn.com/tongyi/tongyi-hybrid/1.1.2/js/p_qr-login-index.js",
+      "bytes": 413881,
+      "sha256": "4789c115a3e7aefc0c1b4a2885234fb344d7514664f06d2287257d20b3f7c8cd",
+      "source_character_offsets": {
+        "tongyi_user_agent_test": 108321,
+        "native_account_getUserInfo": 109359,
+        "confirmation_newTicket": 110262,
+        "HarmonyOS_unavailable_notice": 110846,
+        "official_Ucc_scene_qrcode": 111058,
+        "TongyiJSBridge": 113679
+      }
+    },
+    {
+      "url": "https://g.alicdn.com/tongyi/tongyi-hybrid/1.1.2/js/p_layout.js",
+      "bytes": 1286,
+      "sha256": "9b5099fc1c3020a0baa508f2e82bfc6de65b1f6f4815c64f9baab8cdd135838c"
+    }
+  ],
+  "observations": [
+    "The page reads the current request id from its query string.",
+    "Initialization calls account.getUserInfo through the native bridge; an unauthenticated user is sent to account.openLoginWindow.",
+    "The Tongyi branch confirms through the official hybrid request with id and newTicket:1.",
+    "The confirmation endpoint is GET /api/account/login/v2/qrcode/login/callback?uc_param_str=gigp; it belongs to the user's official APP confirmation, not the speaker poller.",
+    "The non-Tongyi branch uses official Ucc login with targetSite:tongyi and scene:qrcode, not a documented generic browser-only authorization contract.",
+    "The HarmonyOS branch displays a message that QR support is not ready.",
+    "The native request bridge uses ucapi.invoke or WindVane TongyiJSBridge."
+  ],
+  "limits": [
+    "These are source observations, not a successful login or supported-device claim.",
+    "Opening the confirmation URL in an ordinary browser has not been shown to approve the speaker request.",
+    "Neither this evidence nor offline HMAC checks prove independent ARM device registration, renewal or chat acceptance.",
+    "Raw public HTML may contain temporary unauthenticated state and remains in private research storage; it is not redistributed."
+  ]
+}

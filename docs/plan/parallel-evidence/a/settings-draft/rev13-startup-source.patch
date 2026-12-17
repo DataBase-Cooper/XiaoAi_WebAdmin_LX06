@@ -1,0 +1,86 @@
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -401,3 +401,8 @@
+         struct cfg *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
+     return startup?cfg_effective_impl(defaults,overrides,count,out,approve,ctx,startup):CFG_INVALID;
+ }
++
++int cfg_parse_startup(const char *raw,size_t length,struct cfg *out,
++        cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    return startup?cfg_parse_common(raw,length,0,out,NULL,approve,ctx,startup):CFG_INVALID;
++}
+--- a/declaration-reader.c
++++ b/declaration-reader.c
+@@ -18,7 +18,7 @@
+         a->st_mtim.tv_nsec==b->st_mtim.tv_nsec && a->st_ctim.tv_sec==b->st_ctim.tv_sec &&
+         a->st_ctim.tv_nsec==b->st_ctim.tv_nsec;
+ }
+-static int decl_read_fd_impl(int fd, struct cfg *out,cfg_list_approve approve,void *ctx) {
++static int decl_read_fd_impl(int fd, struct cfg *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
+     struct stat before, after;
+     if(!out || fstat(fd,&before) || !S_ISREG(before.st_mode) || before.st_size<0)
+         return CFG_INVALID;
+@@ -39,14 +39,15 @@
+     do { got=pread(fd,&extra,1,(off_t)n); } while(got<0 && errno==EINTR);
+     if(got!=0 || fstat(fd,&after) || !same_file(&before,&after)) goto done;
+     raw[n]=0;
+-    rc=approve?cfg_parse_rows(raw,n,next,approve,ctx):cfg_parse(raw,n,next);
++    rc=startup?cfg_parse_startup(raw,n,next,approve,ctx,startup):
++        approve?cfg_parse_rows(raw,n,next,approve,ctx):cfg_parse(raw,n,next);
+     if(!rc) *out=*next;
+ done:
+     free(next); free(raw); return rc;
+ }
+-int decl_read_fd(int fd,struct cfg *out) {return decl_read_fd_impl(fd,out,NULL,NULL);}
++int decl_read_fd(int fd,struct cfg *out) {return decl_read_fd_impl(fd,out,NULL,NULL,NULL);}
+ int decl_read_fd_rows(int fd,struct cfg *out,cfg_list_approve approve,void *ctx) {
+-    return approve?decl_read_fd_impl(fd,out,approve,ctx):CFG_INVALID;
++    return approve?decl_read_fd_impl(fd,out,approve,ctx,NULL):CFG_INVALID;
+ }
+ static int phrase(struct decl_table *t, enum decl_scope scope,
+                   const char *a, const char *b, int line,int typed) {
+@@ -109,8 +110,8 @@
+     if(!c || c->app_count) return CFG_INVALID;
+     return decl_compile_entry_channels(c,out);
+ }
+-static int decl_compile_impl(const struct cfg *c, const char *app, struct decl_table *out,cfg_list_approve approve,void *ctx) {
+-    if(!c || !app || !out) return CFG_INVALID;
++static int decl_compile_impl(const struct cfg *c, const char *app, struct decl_table *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    if(!c || !app || !out || (startup&&cfg_validate_startup_channels(c,startup,ctx))) return CFG_INVALID;
+     size_t a=0; while(a<c->app_count && strcmp(c->apps[a],app)) a++;
+     if(a==c->app_count) return CFG_INVALID;
+     struct decl_table *t=calloc(1,sizeof(*t)); if(!t) return CFG_CAPACITY;
+@@ -123,7 +124,7 @@
+     keys[DECL_PLAY]=play;
+     for(int s=0;s<DECL_CTL;s++) {
+         const char *v=cfg_value(c,keys[s]);
+-        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,0);
++        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,startup&&s<DECL_PLAY);
+         if(rc) goto done;
+     }
+     char ctl_key[81];
+@@ -145,10 +146,10 @@
+     free(t); return rc;
+ }
+ int decl_compile(const struct cfg *c,const char *app,struct decl_table *out) {
+-    return decl_compile_impl(c,app,out,NULL,NULL);
++    return decl_compile_impl(c,app,out,NULL,NULL,NULL);
+ }
+ int decl_compile_rows(const struct cfg *c,const char *app,struct decl_table *out,cfg_list_approve approve,void *ctx) {
+-    return approve?decl_compile_impl(c,app,out,approve,ctx):CFG_INVALID;
++    return approve?decl_compile_impl(c,app,out,approve,ctx,NULL):CFG_INVALID;
+ }
+ int decl_candidate(const struct decl_table *t, enum decl_scope scope, size_t index,
+                    const char *script, struct lx06_match_candidate *out) {
+@@ -177,3 +178,11 @@
+ int decl_compile_entry_channels_startup(const struct cfg *c,struct decl_table *out,cfg_startup_approve startup,void *ctx) {
+     return startup?decl_compile_entry_channels_impl(c,out,startup,ctx):CFG_INVALID;
+ }
++
++int decl_read_fd_startup(int fd,struct cfg *out,cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    return startup?decl_read_fd_impl(fd,out,approve,ctx,startup):CFG_INVALID;
++}
++int decl_compile_startup(const struct cfg *c,const char *app,struct decl_table *out,
++        cfg_list_approve approve,void *ctx,cfg_startup_approve startup) {
++    return startup?decl_compile_impl(c,app,out,approve,ctx,startup):CFG_INVALID;
++}

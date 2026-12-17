@@ -1,0 +1,244 @@
+--- a/ctl-config.c
++++ b/ctl-config.c
+@@ -63,7 +63,7 @@
+     }
+     return 1;
+ }
+-int cfg_parse_row(const char *raw, struct cfg_row *out) {
++static int cfg_legacy_parse_row(const char *raw, struct cfg_row *out) {
+     if(!raw||!out) return CFG_INVALID;
+     size_t n=strnlen(raw,CFG_BYTES+1);
+     if(n>CFG_BYTES) return CFG_CAPACITY;
+@@ -131,6 +131,8 @@
+     *out=r; return CFG_OK;
+ }
+ 
++#include "ctl-expression.inc"
++
+ static int app_ident(const char *s) {
+     size_t n=strlen(s); if(!n||n>32||s[0]<'a'||s[0]>'z') return 0;
+     for(;*s;s++) if(!((*s>='a'&&*s<='z')||(*s>='0'&&*s<='9')||*s=='_')) return 0;
+@@ -183,7 +185,7 @@
+     memcpy(c->arena+c->used,value,n); c->used+=n;
+     return CFG_OK;
+ }
+-static int validate(struct cfg *c) {
++static int validate_rows(struct cfg *c,cfg_list_approve approve,void *ctx) {
+     const char *apps=cfg_value(c,"LX06-PHONE-APPS");
+     const char *legacy=cfg_value(c,"LX06-PHONE-APP"); c->app_count=0;
+     /* Old single-App declarations feed the same effective object. An explicit
+@@ -213,14 +215,14 @@
+         }
+         size_t n=strlen(key);
+         if(n>=12&&!strcmp(key+n-12,"-CTL-TIMEOUT")&&*v&&strcmp(v,"resume")&&strcmp(v,"end")) return CFG_INVALID;
+-        if(is_ctl(key)&&*v) { struct cfg_row row; int rc=cfg_parse_row(v,&row); if(rc) return rc; }
++        if(is_ctl(key)&&*v) { struct cfg_row row; int rc=cfg_parse_row_scoped(key,v,&row,approve,ctx); if(rc) return rc; }
+     }
+     /* Candidate capacity applies separately to each app's control scope. */
+     for(size_t a=0;a<c->app_count;a++) {
+         char key[81]; app_key(key,c->apps[a],"CTL"); size_t count=0;
+         for(size_t i=0;i<c->count;i++) if(!strcmp(key,c->entries[i].key)) {
+             const char *v=c->arena+c->entries[i].offset;
+-            if(*v) { struct cfg_row r; int rc=cfg_parse_row(v,&r); if(rc) return rc; count+=r.phrase_count; }
++            if(*v) { struct cfg_row r; int rc=cfg_parse_row_scoped(key,v,&r,approve,ctx); if(rc) return rc; count+=r.phrase_count; }
+         }
+         const char *types[]={"EXIT","HANGUP"};
+         for(size_t j=0;j<2;j++) {
+@@ -231,9 +233,9 @@
+         }
+         if(count>CFG_CANDIDATES) return CFG_CAPACITY;
+     }
+-    return CFG_OK;
+-}
+-int cfg_parse(const char *header,size_t length,struct cfg *out) {
++    return cfg_expr_channels(c);
++}
++static int cfg_parse_impl(const char *header,size_t length,struct cfg *out,cfg_list_approve approve,void *ctx) {
+     if(!header||!out) return CFG_INVALID;
+     if(length>CFG_DECL_BYTES) return CFG_CAPACITY;
+     if(!cfg_utf8_valid(header,length)) return CFG_INVALID;
+@@ -268,11 +270,11 @@
+         }
+         pos=end+(end<length);
+     }
+-    if(!rc) rc=validate(tmp);
++    if(!rc) rc=validate_rows(tmp,approve,ctx);
+     if(!rc) *out=*tmp;
+     free(tmp); return rc;
+ }
+-int cfg_effective(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out) {
++static int cfg_effective_impl(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out,cfg_list_approve approve,void *ctx) {
+     if(!defaults||!out||(count&&!overrides)||count>CFG_ENTRIES) return CFG_INVALID;
+     struct cfg *tmp=calloc(1,sizeof(*tmp)); if(!tmp) return CFG_CAPACITY;
+     int rc=CFG_OK;
+@@ -301,9 +303,21 @@
+             }
+         }
+     }
+-    if(!rc) rc=validate(tmp);
++    if(!rc) rc=validate_rows(tmp,approve,ctx);
+     if(!rc) *out=*tmp;
+     free(tmp); return rc;
++}
++int cfg_parse(const char *header,size_t length,struct cfg *out) {
++    return cfg_parse_impl(header,length,out,NULL,NULL);
++}
++int cfg_parse_rows(const char *header,size_t length,struct cfg *out,cfg_list_approve approve,void *ctx) {
++    return approve?cfg_parse_impl(header,length,out,approve,ctx):CFG_INVALID;
++}
++int cfg_effective(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out) {
++    return cfg_effective_impl(defaults,overrides,count,out,NULL,NULL);
++}
++int cfg_effective_rows(const struct cfg *defaults,const struct cfg_override *overrides,size_t count,struct cfg *out,cfg_list_approve approve,void *ctx) {
++    return approve?cfg_effective_impl(defaults,overrides,count,out,approve,ctx):CFG_INVALID;
+ }
+ const char *cfg_ctl_row(const struct cfg *c,const char *app,size_t index) {
+     char key[81]; if(!c||!app_key(key,app,"CTL")) return NULL;
+--- a/declaration-reader.c
++++ b/declaration-reader.c
+@@ -18,7 +18,7 @@
+         a->st_mtim.tv_nsec==b->st_mtim.tv_nsec && a->st_ctim.tv_sec==b->st_ctim.tv_sec &&
+         a->st_ctim.tv_nsec==b->st_ctim.tv_nsec;
+ }
+-int decl_read_fd(int fd, struct cfg *out) {
++static int decl_read_fd_impl(int fd, struct cfg *out,cfg_list_approve approve,void *ctx) {
+     struct stat before, after;
+     if(!out || fstat(fd,&before) || !S_ISREG(before.st_mode) || before.st_size<0)
+         return CFG_INVALID;
+@@ -39,20 +39,30 @@
+     do { got=pread(fd,&extra,1,(off_t)n); } while(got<0 && errno==EINTR);
+     if(got!=0 || fstat(fd,&after) || !same_file(&before,&after)) goto done;
+     raw[n]=0;
+-    rc=cfg_parse(raw,n,next);
++    rc=approve?cfg_parse_rows(raw,n,next,approve,ctx):cfg_parse(raw,n,next);
+     if(!rc) *out=*next;
+ done:
+     free(next); free(raw); return rc;
+ }
++int decl_read_fd(int fd,struct cfg *out) {return decl_read_fd_impl(fd,out,NULL,NULL);}
++int decl_read_fd_rows(int fd,struct cfg *out,cfg_list_approve approve,void *ctx) {
++    return approve?decl_read_fd_impl(fd,out,approve,ctx):CFG_INVALID;
++}
+ static int phrase(struct decl_table *t, enum decl_scope scope,
+-                  const char *a, const char *b, int line) {
++                  const char *a, const char *b, int line,int typed) {
+     while(a<b && (*a==' ' || *a=='\t')) a++;
+     while(b>a && (b[-1]==' ' || b[-1]=='\t')) b--;
+     size_t n=(size_t)(b-a);
+-    if(!n || n>=160) return CFG_INVALID;
+-    char text[160]; memcpy(text,a,n); text[n]=0;
+-    struct lx06_pat pat;
+-    if(!parse_pat(text,&pat)) return CFG_INVALID;
++    if(!n) return CFG_INVALID;
++    if(n>EXPR_BYTES) return CFG_CAPACITY;
++    char text[EXPR_BYTES+1]; memcpy(text,a,n); text[n]=0;
++    struct expr_program *program=malloc(sizeof(*program));
++    if(!program) return CFG_CAPACITY;
++    int status=lx06_expr_compile(text,n,program);
++    for(unsigned s=0;!status && s<program->slots;s++)
++        if(program->lists[s]&&!typed) status=EXPR_LIST_PENDING;
++    free(program);
++    if(status) return status;
+     if(t->count[scope]>=CFG_CANDIDATES) return CFG_CAPACITY;
+     size_t offset=0;
+     while(offset<t->used) {
+@@ -68,16 +78,18 @@
+     return CFG_OK;
+ }
+ static int list(struct decl_table *t, enum decl_scope scope, const char *value,
+-                char separator, const char *end, int line) {
++                char separator, const char *end, int line,int typed) {
+     if(!value || value==end || !*value) return CFG_OK;
+-    const char *p=value;
+-    for(;;) {
+-        const char *q=memchr(p,separator,(size_t)(end-p)); if(!q) q=end;
++    struct expr_span *spans=calloc(EXPR_ITEMS,sizeof(*spans));
++    if(!spans) return CFG_CAPACITY;
++    size_t count=0;
++    int rc=lx06_expr_split(value,(size_t)(end-value),separator,spans,EXPR_ITEMS,&count);
++    for(size_t i=0;!rc && i<count;i++) {
+         int id=scope==DECL_CTL?line:(int)t->count[scope];
+-        int rc=phrase(t,scope,p,q,id); if(rc) return rc;
+-        if(q==end) return CFG_OK;
+-        p=q+1;
++        const char *p=value+spans[i].offset;
++        rc=phrase(t,scope,p,p+spans[i].length,id,typed);
+     }
++    free(spans); return rc;
+ }
+ int decl_compile_entry_channels(const struct cfg *c, struct decl_table *out) {
+     if(!c || !out) return CFG_INVALID;
+@@ -87,7 +99,7 @@
+     int rc=CFG_OK;
+     for(int s=0;s<2;s++) {
+         const char *v=cfg_value(c,keys[s]);
+-        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0);
++        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,0);
+         if(rc) break;
+     }
+     if(!rc) *out=*t;
+@@ -97,7 +109,7 @@
+     if(!c || c->app_count) return CFG_INVALID;
+     return decl_compile_entry_channels(c,out);
+ }
+-int decl_compile(const struct cfg *c, const char *app, struct decl_table *out) {
++static int decl_compile_impl(const struct cfg *c, const char *app, struct decl_table *out,cfg_list_approve approve,void *ctx) {
+     if(!c || !app || !out) return CFG_INVALID;
+     size_t a=0; while(a<c->app_count && strcmp(c->apps[a],app)) a++;
+     if(a==c->app_count) return CFG_INVALID;
+@@ -111,20 +123,32 @@
+     keys[DECL_PLAY]=play;
+     for(int s=0;s<DECL_CTL;s++) {
+         const char *v=cfg_value(c,keys[s]);
+-        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0);
++        rc=list(t,(enum decl_scope)s,v,s==DECL_OFFICIAL?',':'|',v?v+strlen(v):NULL,0,0);
+         if(rc) goto done;
+     }
++    char ctl_key[81];
++    int key_size=snprintf(ctl_key,sizeof(ctl_key),"LX06-%s-CTL",app);
++    if(key_size<0||(size_t)key_size>=sizeof(ctl_key))goto done;
++    for(char *p=ctl_key;*p;p++)if(*p>='a'&&*p<='z')*p=(char)(*p-'a'+'A');
+     for(size_t i=0;;i++) {
+         const char *raw=cfg_ctl_row(c,app,i); if(!raw) break;
+         struct cfg_row row;
+-        rc=cfg_parse_row(raw,&row); if(rc) goto done;
+-        const char *end=strstr(raw," => ");
++        rc=cfg_parse_row_scoped(ctl_key,raw,&row,approve,ctx); if(rc) goto done;
++        struct expr_span sides[2]; size_t used=0;
++        rc=lx06_expr_split(raw,strlen(raw),'=',sides,2,&used); if(rc) goto done;
++        const char *end=raw+sides[0].length;
+         if(i>INT_MAX) { rc=CFG_CAPACITY; goto done; }
+-        rc=list(t,DECL_CTL,raw,'|',end,(int)i); if(rc) goto done;
++        rc=list(t,DECL_CTL,raw,'|',end,(int)i,approve!=NULL); if(rc) goto done;
+     }
+     *out=*t; rc=CFG_OK;
+ done:
+     free(t); return rc;
++}
++int decl_compile(const struct cfg *c,const char *app,struct decl_table *out) {
++    return decl_compile_impl(c,app,out,NULL,NULL);
++}
++int decl_compile_rows(const struct cfg *c,const char *app,struct decl_table *out,cfg_list_approve approve,void *ctx) {
++    return approve?decl_compile_impl(c,app,out,approve,ctx):CFG_INVALID;
+ }
+ int decl_candidate(const struct decl_table *t, enum decl_scope scope, size_t index,
+                    const char *script, struct lx06_match_candidate *out) {
+@@ -137,15 +161,9 @@
+     if(!t || !t->source || candidate>=t->count[DECL_CTL]) return NULL;
+     return cfg_ctl_row(t->source,t->app,(size_t)t->items[DECL_CTL][candidate].line);
+ }
++#include "declaration-expression.inc"
+ int decl_match(const struct decl_table *t, enum decl_scope scope, const char *script,
+                const char *text, struct lx06_match_result *out) {
+-    if(!t || !out || !text || scope<0 || scope>=DECL_SCOPES || t->count[scope]>CFG_CANDIDATES)
+-        return CFG_INVALID;
+-    struct lx06_match_candidate candidates[CFG_CANDIDATES];
+-    for(size_t i=0;i<t->count[scope];i++) {
+-        int rc=decl_candidate(t,scope,i,script,&candidates[i]); if(rc) return rc;
+-    }
+-    struct lx06_match_result result;
+-    if(lx06_template_match(text,candidates,(int)t->count[scope],&result)) return CFG_INVALID;
+-    *out=result; return CFG_OK;
++    int branch;
++    return decl_expr_match(t,scope,script,text,out,&branch);
+ }

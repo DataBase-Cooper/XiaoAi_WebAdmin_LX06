@@ -1,0 +1,70 @@
+--- a/kws/lx06-installer/hooks/robust/keeper.c
++++ b/kws/lx06-installer/hooks/robust/keeper.c
+@@ -1203,10 +1203,18 @@
+     }
+     close(rootfd);
+ }
++static int idle_extension_name(const char *name) {
++    return strnlen(name,LK_NAME_LEN)==36&&!strncmp(name,"ext-",4)&&
++        strspn(name+4,"0123456789abcdef")==32;
++}
+ static int forget(const char *name) {
+     int i,slot=-1; char leaf[96]; unsigned count,left=96;
+     for (i=0;i<LK_MAX_SLOTS;++i) if (jobs[i].used&&!strcmp(jobs[i].name,name)) {
+-        stop_job(&jobs[i],lk_now_ms()); return EBUSY;
++        /* A stale Web idle snapshot must not stop a newly started extension.
++         * Explicit uninstall uses LK_STOP after this busy response instead.
++         * Keep legacy non-extension FORGET behavior unchanged. */
++        if (!idle_extension_name(name)) stop_job(&jobs[i],lk_now_ms());
++        return EBUSY;
+     }
+     for (i=0;i<LK_MAX_SLOTS;++i) if (!strcmp(slots[i],name)) { slot=i; break; }
+     if (slot<0) {
+--- a/kws/lx06-installer/hooks/webd/app-extension-api.h
++++ b/kws/lx06-installer/hooks/webd/app-extension-api.h
+@@ -193,7 +193,15 @@
+ static int ext_forget(const char*name) {
+     struct lk_request q;struct lk_reply r;char job[40],path[128];ext_job(name,job);
+     memset(&q,0,sizeof(q));q.magic=LK_MAGIC;q.action=LK_FORGET;strcpy(q.name,job);
+-    if(lk_call(&q,&r,500)&&errno!=ENOENT)return -1;
++    if(lk_call(&q,&r,500)&&errno!=ENOENT) {
++        if(errno!=EBUSY)return -1;
++        /* Explicit uninstall only: one bounded STOP, then return pending.
++         * STOP success/ENOENT is not cleanup confirmation. A later explicit
++         * request must obtain FORGET success before deleting cached results. */
++        q.action=LK_STOP;
++        if(lk_call(&q,&r,500)&&errno!=ENOENT)return -1;
++        errno=EBUSY;return -1;
++    }
+     int d=ext_dir_open(name,0,path,sizeof(path));
+     if(d>=0){unlinkat(d,"input.new",0);unlinkat(d,"input.json",0);unlinkat(d,"state.new",0);unlinkat(d,"state.json",0);unlinkat(d,"dynamic.new",0);unlinkat(d,"dynamic.json",0);unlinkat(d,"dynamic.reset",0);close(d);rmdir(path);}
+     keeper_invalidate();return 0;
+--- a/kws/lx06-installer/hooks/webd/webd.c
++++ b/kws/lx06-installer/hooks/webd/webd.c
+@@ -3185,9 +3185,9 @@
+   q.magic = LK_MAGIC; q.action = LK_FORGET;
+   strcpy(q.name, name);
+   keeper_invalidate();
+-  /* One bounded RPC per HTTP request. Waiting/sleeping here blocks the entire
+-     Web loop and can trigger portwatch. Browser retries pending work using the
+-     shared scheduler; keeper must confirm cleanup before success is reported. */
++  /* One bounded FORGET, plus at most one explicit STOP on busy. No waiting
++     or loop here: the browser schedules a later request. STOP never confirms
++     cleanup; keeper FORGET must succeed before files are removed. */
+   {
+     if (lk_call(&q, &r, 500) != 0) {
+       if (errno != EBUSY) {
+@@ -3197,7 +3197,12 @@
+         for (i = 0; i < keeper_cached.jobs; i++)
+           if (!strncmp(keeper_cached.job[i].name, name, sizeof(keeper_cached.job[i].name))) { errno = EBUSY; goto fail; }
+       } else {
+-        goto fail;
++        /* Explicit uninstall must still stop an application whose name has
++         * the extension-job shape. This is not the background idle sweep.
++         * A successful STOP is pending, never a FORGET/cleanup receipt. */
++        q.action=LK_STOP;
++        if(lk_call(&q,&r,500)&&errno!=ENOENT)goto fail;
++        errno=EBUSY;goto fail;
+       }
+     }
+   }

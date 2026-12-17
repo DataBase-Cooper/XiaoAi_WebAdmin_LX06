@@ -1,0 +1,93 @@
+--- a/script-settings.c
++++ b/script-settings.c
+@@ -3,12 +3,21 @@
+  * Password values never leave through show/save output; blank means retain.
+  * run overlays saved values onto the existing script environment only at a new
+  * session/client launch. No eval, shell sourcing, daemon, or live cancellation. */
++#ifndef LX06_SETTINGS_DRAFT_FIXTURE
++#error "T21 helper draft: exclude from production"
++#endif
+ #define _GNU_SOURCE
+ #define SETTINGS_LEGACY_ABI 1
++/* Existing ext_flow_valid has one legacy indentation warning. Scope the
++ * exception to that unchanged header; the new draft compiles with Werror. */
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wmisleading-indentation"
+ #include "../../hooks/webd/app-extension.h"
++#pragma GCC diagnostic pop
+ #include "../common/script-settings-store.h"
+ #include "../../hooks/webd/app-extension-options.h"
+ #include <sys/types.h>
++#include "ctl-config.h"
+ 
+ static struct ext_schema schema;
+ static char values[EXT_FIELDS][2049];
+@@ -41,13 +50,13 @@
+     used=0;append("{\"message\":");quoted(s);append("}");puts(output);return rc;
+ }
+ static int read_stored(int dir,const char*name) {
+-    char raw[SETTINGS_CAP+1];int r=settings_read(dir,name,raw);if(r<=0)return r;
++    char raw[SETTINGS_CAP+1];int r=cfg_store_read(dir,name,raw);if(r<=0)return r;
+     xz_json_doc d;
+     if(xz_json_parse(&d,raw,strlen(raw))||d.tokens[0].type!=XZ_JSON_OBJECT)return -1;
+     /* Tolerate removed fields after an upgrade, but not duplicates/hidden
+      * objects. Revalidate every field retained by the new script schema. */
+     for(int k=d.tokens[0].first_child;k>=0;) {
+-        char key[33],value[2049];int v=d.tokens[k].next_sibling;
++        char key[33],value[SETTINGS_CAP+1];int v=d.tokens[k].next_sibling;
+         if(v<0||decode_string(&d,k,key,sizeof(key))||!ext_raw_eq(&d,k,key)||
+            !ext_text(&d,0,key,value,sizeof(value),0))return -1;
+         for(int p=d.tokens[0].first_child;p!=k;p=d.tokens[d.tokens[p].next_sibling].next_sibling)
+@@ -75,7 +84,10 @@
+     }
+     return 0;
+ }
+-static int save(int dir,const char*name) {
++#include "ctl-helper.inc"
++#define LX06_CTL_JSON_ALREADY_INCLUDED 1
++#include "ctl-store.c"
++static int save(int dir,int lock,const char*name) {
+     char raw[EXT_CAP+2],action[33];size_t n=fread(raw,1,sizeof(raw)-1,stdin);raw[n]=0;
+     if(n>EXT_CAP||memchr(raw,0,n)||!ext_request(&schema,raw,action)||strcmp(action,"save"))return -1;
+     xz_json_doc d;if(xz_json_parse(&d,raw,n))return -1;
+@@ -86,24 +98,17 @@
+         strcpy(values[i],b);present[i]=1;
+     }
+     used=0;if(object(0))return -1;
+-    char file[80],temp[96];snprintf(file,sizeof(file),"%s.json",name);
+-    snprintf(temp,sizeof(temp),".%s.%ld.new",name,(long)getpid());
+-    int f=openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);if(f<0)return -1;
+-    size_t done=0;ssize_t w;
+-    while(done<used&&(w=write(f,output+done,used-done))>0)done+=(size_t)w;
+-    int ok=done==used&&!fsync(f);close(f);
+-    if(ok)ok=!renameat(dir,temp,dir,file);
+-    if(ok)ok=!fsync(dir);
+-    unlinkat(dir,temp,0);return ok?0:-1;
++    return cfg_store_transaction_locked(dir,lock,name,ctl_legacy_edit,output);
+ }
+ int main(int argc,char**argv) {
++    if(argc>1&&!strncmp(argv[1],"ctl-",4))return ctl_main(argc,argv);
+     if(argc<3)return 2;
+     const char *cmd=argv[1],*script=argv[2],*name=strrchr(script,'/');name=name?name+1:script;
+     if(!settings_name(name))return 2;
+     int f=open(script,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);SETTINGS_STAT st;
+     if(f<0)return 2;
+     int ok=!SETTINGS_FSTAT(f,&st)&&S_ISREG(st.st_mode)&&st.st_uid==getuid()&&!(st.st_mode&0022)&&ext_read(f,&schema)==1;
+-    close(f);if(!ok)return 2;
++    close(f);if(!ok||ext_field_index(&schema,CTL_RECORD_KEY)>=0)return 2;
+     int saving=!strcmp(cmd,"save"),showing=!strcmp(cmd,"show"),running=!strcmp(cmd,"run"),forgetting=!strcmp(cmd,"forget"),hasoptions=!strcmp(cmd,"has-options"),forgetoptions=!strcmp(cmd,"forget-options");
+     if((!saving&&!showing&&!running&&!forgetting&&!hasoptions&&!forgetoptions)||(running&&argc<4))return 2;
+     int cachedir=ext_cache_environment(),catalogue=0;
+@@ -131,7 +136,11 @@
+     }
+     if(dir>=0&&read_stored(dir,name)<0)goto bad;
+     if(!running&&defaults())goto bad;
+-    if(saving&&save(dir,name))goto bad;
++    if(saving) {
++        int result=save(dir,lock,name);
++        if(result==1) { close(lock);close(dir);return message("durability_uncertain",3); }
++        if(result<0)goto bad;
++    }
+     if(lock>=0)close(lock);
+     if(dir>=0)close(dir);
+     if(running) {
